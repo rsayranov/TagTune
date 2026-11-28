@@ -12,11 +12,13 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.MultiAutoCompleteTextView
 import android.widget.ScrollView
 import android.widget.TextView
 import com.mpatric.mp3agic.ID3v24Tag
@@ -44,6 +46,7 @@ object TagEditorDialog {
     fun show(
         ctx: Context,
         track: MainActivity.Track,
+        suggestions: List<String>,
         onSave: (Draft) -> Unit
     ) {
         val draft = Draft(
@@ -67,11 +70,27 @@ object TagEditorDialog {
         tagsFlow.centerRows = true
         box.addView(tagsFlow)
 
-        val tagInput = EditText(ctx)
+        val tagInput = MultiAutoCompleteTextView(ctx)
         tagInput.hint = "#новый_тег"
         tagInput.setSingleLine(true)
         tagInput.setTextColor(Color.WHITE)
         tagInput.setHintTextColor(Color.GRAY)
+        tagInput.threshold = 1
+        tagInput.dropDownHeight = dp(ctx, 220)
+        tagInput.setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, suggestions))
+        tagInput.setTokenizer(object : MultiAutoCompleteTextView.Tokenizer {
+            override fun findTokenStart(text: CharSequence, cursor: Int): Int {
+                var i = cursor
+                while (i > 0 && !text[i - 1].isWhitespace() && text[i - 1] != ',') i--
+                return i
+            }
+            override fun findTokenEnd(text: CharSequence, cursor: Int): Int {
+                var i = cursor
+                while (i < text.length && !text[i].isWhitespace() && text[i] != ',') i++
+                return i
+            }
+            override fun terminateToken(text: CharSequence): CharSequence = "$text "
+        })
         tagInput.background = GradientDrawable().apply {
             setColor(Color.parseColor("#1E1E2A"))
             cornerRadius = dp(ctx, 10).toFloat()
@@ -100,7 +119,6 @@ object TagEditorDialog {
         spoilerBody.visibility = View.GONE
         box.addView(spoilerBody)
 
-        /* обложка во главе спойлера: 400% от прежних 72dp = 288dp, по центру */
         val coverSize = dp(ctx, 288)
         val coverFrame = FrameLayout(ctx)
         val coverView = ImageView(ctx)
@@ -115,7 +133,6 @@ object TagEditorDialog {
         loadCover(ctx, draft.coverPath, coverView)
         coverFrame.addView(coverView, FrameLayout.LayoutParams(coverSize, coverSize))
 
-        /* кнопки поверх обложки, в её центре, появляются по тапу на обложку */
         val overlay = LinearLayout(ctx)
         overlay.orientation = LinearLayout.HORIZONTAL
         overlay.gravity = Gravity.CENTER
@@ -149,7 +166,6 @@ object TagEditorDialog {
         coverWrap.addView(coverFrame, LinearLayout.LayoutParams(coverSize, coverSize))
         spoilerBody.addView(coverWrap)
 
-        /* поля под обложкой */
         val fTitle = field(ctx, "Название", draft.title); spoilerBody.addView(fTitle)
         val fArtist = field(ctx, "Исполнитель", draft.artist); spoilerBody.addView(fArtist)
         val fAlbum = field(ctx, "Альбом", draft.album); spoilerBody.addView(fAlbum)
@@ -237,10 +253,15 @@ object TagEditorDialog {
                 dialog.dismiss()
             }
 
+            /* клавиша ввода ведёт себя точно как «Сохранить» в части хештегов */
             tagInput.setOnEditorActionListener { _, _, _ ->
-                val t = tagInput.text.toString().trim().removePrefix("#").lowercase()
-                if (t.isNotEmpty() && !draft.tags.contains(t)) {
-                    draft.tags = (draft.tags + t).distinct().toMutableList()
+                val add = tagInput.text.toString()
+                    .split(Regex("[\\s,]+"))
+                    .map { it.trim().removePrefix("#").lowercase() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                if (add.isNotEmpty()) {
+                    draft.tags = (draft.tags + add).distinct().toMutableList()
                     tagInput.setText("")
                     refreshTags()
                 }
