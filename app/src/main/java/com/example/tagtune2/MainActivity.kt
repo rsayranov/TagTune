@@ -964,7 +964,6 @@ class MainActivity : Activity() {
                         val newTrack = readTrack(df)
                         tracks = tracks.map { if (it.uri == t.uri) newTrack else it }
                         saveLibraryCache(); rebuildContent()
-                        /* принудительно пересобираем мету плеера, чтобы чипы тегов появились сразу */
                         lastPlayerUri = null
                         refreshNow()
                     }
@@ -982,4 +981,44 @@ class MainActivity : Activity() {
         tagsRow.removeAllViews()
         val tags = t?.tags ?: emptyList()
         for (g in tags) {
-            val chip = TextView(this); chip.text = "#$g"; chip.setPadding(dp(12), dp(6), dp(12),
+            val chip = TextView(this); chip.text = "#$g"; chip.setPadding(dp(12), dp(6), dp(12), dp(6)); chip.background = pillBg(BUBBLE_BG, 99); chip.setTextColor(Color.WHITE)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, dp(6), 0); chip.layoutParams = lp
+            chip.setOnClickListener { selected.clear(); selected.add(g); currentTab = "tags"; subType = null; subValue = null; showLibrary(); rebuildContent() }
+            tagsRow.addView(chip)
+        }
+        waveView.setPeaks(null); waveView.setProgress(0f)
+        val uri = PlayerState.uri; val durForWave = t?.durationMs ?: 0L
+        if (uri != null) { Thread { val peaks = WaveformView.getPeaks(this, uri, durForWave); runOnUiThread { if (PlayerState.uri == uri) waveView.setPeaks(peaks) } }.start() }
+        if (uri != null) loadBigCover(uri)
+    }
+    private fun loadBigCover(uri: String) {
+        bigCoverUri = uri; val path = curTrack()?.coverPath
+        Thread { val bm = loadBitmap(path, 720); runOnUiThread { bigCoverBm = bm; if (bigCoverUri == uri && playerScreen.visibility == View.VISIBLE) showCoverBig(bm) } }.start()
+    }
+    private fun refreshNow() {
+        val playing = PlayerState.playing; val t = curTrack()
+        nbTitle.text = when { PlayerState.error != null -> "⚠ " + PlayerState.error; PlayerState.uri == null -> "Ничего не играет"; else -> PlayerState.title }
+        nbArtist.text = PlayerState.artist
+        val fmtLabel = t?.format ?: ""; nbFormat.text = fmtLabel; nbFormat.background = pillBg(bubbleColor(fmtLabel), 99)
+        val nspecs = t?.let { specsString(it) } ?: ""; nbSpecs.text = nspecs; nbSpecs.visibility = if (nspecs.isEmpty()) View.GONE else View.VISIBLE
+        nbPlay.icon = if (playing) "pause" else "play"
+        if (playing) nbBar.visibility = View.VISIBLE
+        playI.icon = if (playing) "pause" else "play"
+        shufI.icon = if (PlayerState.shuffleOn) "shuffle" else "shuffleOff"; shufI.setColor(if (PlayerState.shuffleOn) ACCENT else GRAY)
+        repI.icon = if (PlayerState.repeatMode == 2) "repeat1" else "repeat"; repI.setColor(if (PlayerState.repeatMode > 0) ACCENT else GRAY)
+        if (PlayerState.uri == null) { PlayerState.coverPath = null; nbCover.setImageResource(0); nbCover.rotation = 0f; showCoverBig(null); bigCoverUri = null; lastPlayerUri = null }
+        if (PlayerState.uri != lastPlayerUri) { lastPlayerUri = PlayerState.uri; bindThumb(nbCover, t?.coverPath); rebuildPlayerMeta(); if (lyricsScreen.visibility == View.VISIBLE) lyricsScreen.open(t, t?.coverPath) }
+    }
+    override fun onResume() { super.onResume(); PlayerState.listeners.add(listener); handler.post(poll); refreshNow(); highlightCurrent() }
+    override fun onPause() { super.onPause(); PlayerState.listeners.remove(listener); handler.removeCallbacks(poll) }
+    private fun play(t: Track) {
+        if (t.format == "ALAC") { Toast.makeText(this, "ALAC: в Android нет декодера этого формата — воспроизведение невозможно. Теги и обложка доступны.", Toast.LENGTH_LONG).show(); return }
+        val items = ArrayList(shown.map { QItem(it.uri, it.title, it.artist) })
+        PlayerState.coverPath = t.coverPath
+        PlayerService.cmd(this, "play", items, shown.indexOf(t))
+        nbBar.visibility = View.VISIBLE; bigCoverUri = null; bigCoverBm = null
+        bindThumb(nbCover, t.coverPath)
+        if (playerScreen.visibility == View.VISIBLE) { lastPlayerUri = null; refreshNow() }
+        highlightCurrent()
+    }
+}
