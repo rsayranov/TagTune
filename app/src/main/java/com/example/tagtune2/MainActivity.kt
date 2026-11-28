@@ -350,7 +350,7 @@ class MainActivity : Activity() {
         dialog.show()
     }
     private fun openSortDialog(section: String) {
-        val isList = section in listOf("tracks", "recent", "top")
+        val isList = section in listOf("tracks", "recent")
         val options = if (isList) arrayOf("По названию", "По году", "По длительности", "По битрейту") else arrayOf("По имени", "По количеству")
         val key = "sort_$section"; val current = prefs().getInt(key, 0).coerceIn(0, options.size - 1)
         AlertDialog.Builder(this).setTitle("Сортировка").setSingleChoiceItems(options, current) { d, which -> prefs().edit().putInt(key, which).apply(); d.dismiss(); rebuildContent(false) }.setNegativeButton("Отмена", null).show()
@@ -449,8 +449,10 @@ class MainActivity : Activity() {
         topRow.addView(headTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         sortBtn = IconView(this); sortBtn.icon = "queue"; sortBtn.setColor(WHITE); sortBtn.background = pressCircle(); sortBtn.setOnClickListener { openSortForCurrent() }; sortBtn.visibility = View.GONE
         topRow.addView(sortBtn, LinearLayout.LayoutParams(dp(30), dp(30)))
-        val settingsBtn = IconView(this); settingsBtn.icon = "sliders"; settingsBtn.setColor(WHITE); settingsBtn.background = pressCircle(); settingsBtn.setOnClickListener { showSettings() }
-        topRow.addView(settingsBtn, LinearLayout.LayoutParams(dp(30), dp(30)))
+        val settingsBtn = IconView(this); settingsBtn.icon = "sliders"; settingsBtn.setColor(WHITE); settingsBtn.rotation = 90f
+        settingsBtn.background = GradientDrawable().apply { setColor(Color.argb(40, 255, 255, 255)); shape = GradientDrawable.OVAL }
+        settingsBtn.setOnClickListener { showSettings() }
+        topRow.addView(settingsBtn, LinearLayout.LayoutParams(dp(34), dp(34)))
         libScreen.addView(topRow)
         status = TextView(this); status.textSize = 13f; status.setTextColor(Color.parseColor("#BBBBCC")); status.visibility = View.GONE; libScreen.addView(status)
         searchInput = EditText(this); searchInput.hint = "Поиск по медиатеке…"; searchInput.setSingleLine(true); searchInput.textSize = 14f; searchInput.setTextColor(WHITE); searchInput.setHintTextColor(GRAY)
@@ -595,7 +597,7 @@ class MainActivity : Activity() {
     }
     private fun openSortForCurrent() {
         val section = when (currentTab) {
-            "tracks", "recent", "top" -> currentTab
+            "tracks", "recent" -> currentTab
             "albums" -> if (subType == "album") "tracks" else "albums"
             "artists" -> if (subType == "artist") "tracks" else "artists"
             "genres" -> if (subType == "genre") "tracks" else "genres"
@@ -785,11 +787,11 @@ class MainActivity : Activity() {
     }
     private fun rebuildContent(resetLimit: Boolean = true) {
         headTitle.text = when {
-            currentTab == "menu" -> "Медиатека"; currentTab == "recent" -> "Недавно играло"; currentTab == "top" -> "Топ треков"
+            currentTab == "menu" -> "Медиатека"; currentTab == "recent" -> "Недавнее"
             subType != null -> subValue ?: ""; currentTab == "tracks" -> "Треки"; currentTab == "albums" -> "Альбомы"
             currentTab == "artists" -> "Исполнители"; currentTab == "genres" -> "Жанры"; else -> "Теги"
         }
-        sortBtn.visibility = if (currentTab in listOf("tracks", "albums", "artists", "genres", "recent", "top")) View.VISIBLE else View.GONE
+        sortBtn.visibility = if (currentTab in listOf("tracks", "albums", "artists", "genres", "recent")) View.VISIBLE else View.GONE
         contentBox.removeAllViews()
         if (searchShown) {
             (searchInput.parent as? ViewGroup)?.removeView(searchInput)
@@ -801,7 +803,7 @@ class MainActivity : Activity() {
     private fun applySort(list: List<Track>, section: String): List<Track> {
         val sortKey = prefs().getInt("sort_$section", 0)
         return when (section) {
-            "tracks", "recent", "top" -> when (sortKey) { 1 -> list.sortedBy { it.year }; 2 -> list.sortedByDescending { it.durationMs }; 3 -> list.sortedByDescending { it.bitrateKbps }; else -> list.sortedBy { it.title } }
+            "tracks", "recent" -> when (sortKey) { 1 -> list.sortedBy { it.year }; 2 -> list.sortedByDescending { it.durationMs }; 3 -> list.sortedByDescending { it.bitrateKbps }; else -> list.sortedBy { it.title } }
             "albums", "artists", "genres" -> when (sortKey) { 1 -> list.sortedByDescending { it.durationMs }; else -> list.sortedBy { it.title } }
             else -> list
         }
@@ -813,7 +815,6 @@ class MainActivity : Activity() {
         when (currentTab) {
             "menu" -> addMenuRows()
             "recent" -> { val stats = Stats.load(this); shown = applySort(tracks.filter { stats.containsKey(it.uri) && matches(it) }.sortedByDescending { stats[it.uri]?.second ?: 0L }.take(50), "recent"); pageTotal = shown.size; addTrackRows(shown) }
-            "top" -> { val stats = Stats.load(this); shown = applySort(tracks.filter { stats.containsKey(it.uri) && matches(it) }.sortedByDescending { stats[it.uri]?.first ?: 0 }.take(50), "top"); pageTotal = shown.size; addTrackRows(shown) }
             "tracks" -> { shown = applySort(tracks.filter { matches(it) }, "tracks"); pageTotal = shown.size; addTrackRows(shown) }
             "albums" -> {
                 if (subType == "album") { shown = subTracks { it.album == subValue && matches(it) }; pageTotal = shown.size; addTrackRows(shown) }
@@ -832,28 +833,36 @@ class MainActivity : Activity() {
         highlightCurrent()
     }
     private fun addPaged(list: List<Track>) { for (t in list.take(visibleLimit)) addTrackRow(t) }
+    private fun menuTile(item: Triple<String, String, Int>): View {
+        val t = LinearLayout(this); t.orientation = LinearLayout.VERTICAL; t.background = pillBg(CARD_BG, 16); t.setPadding(dp(14), dp(12), dp(14), dp(12)); t.minimumHeight = dp(92)
+        val cnt = TextView(this); cnt.text = item.third.toString(); cnt.textSize = 22f; cnt.setTypeface(Typeface.DEFAULT_BOLD); cnt.setTextColor(ACCENT)
+        val nm = TextView(this); nm.text = item.second; nm.textSize = 14f; nm.setTextColor(WHITE); nm.setSingleLine(true); nm.ellipsize = TextUtils.TruncateAt.END; nm.setPadding(0, dp(4), 0, 0)
+        t.addView(cnt); t.addView(nm)
+        t.setOnClickListener { goTab(item.first) }
+        return t
+    }
     private fun addMenuRows() {
         val totalMin = tracks.sumOf { it.durationMs } / 60000
         val durStr = if (totalMin >= 60) "${totalMin / 60} ч ${totalMin % 60} мин" else "$totalMin мин"
         val tagCount = tracks.flatMap { it.tags }.distinct().size
-        val stats = Stats.load(this); val recentCount = stats.size; val topCount = stats.values.count { it.first > 1 }
+        val stats = Stats.load(this)
         val items = listOf(
             Triple("tracks", "Треки", tracks.size),
             Triple("albums", "Альбомы", tracks.map { it.album }.distinct().size),
             Triple("artists", "Исполнители", tracks.map { it.artist }.distinct().size),
             Triple("genres", "Жанры", tracks.map { it.genre.ifEmpty { "(без жанра)" } }.distinct().size),
-            Triple("recent", "Недавно играло", recentCount),
-            Triple("top", "Топ треков", topCount),
+            Triple("recent", "Недавнее", stats.size),
             Triple("tags", "Теги", tagCount)
         )
-        for ((key, lbl, count) in items) {
-            val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL; row.setPadding(dp(8), dp(8), dp(8), dp(8)); row.background = null
-            val cover = TextView(this); cover.text = count.toString(); cover.textSize = 22f; cover.setTypeface(Typeface.DEFAULT_BOLD); cover.setTextColor(WHITE); cover.gravity = Gravity.CENTER; cover.background = pillBg(ACCENT, 10); roundCorners(cover, 10)
-            row.addView(cover, LinearLayout.LayoutParams(dp(72), dp(72)))
-            val name = TextView(this); name.text = lbl; name.textSize = 26f; name.setTextColor(WHITE); name.setSingleLine(true); name.ellipsize = TextUtils.TruncateAt.END; name.setPadding(dp(12), 0, dp(6), 0)
-            row.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, 0, dp(8)); row.layoutParams = lp
-            row.tag = "header"; row.setOnClickListener { goTab(key) }; rowsBox.addView(row)
+        var i = 0
+        while (i < items.size) {
+            val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL
+            row.addView(menuTile(items[i]), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val lp2 = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f); lp2.setMargins(dp(8), 0, 0, 0)
+            if (i + 1 < items.size) row.addView(menuTile(items[i + 1]), lp2) else row.addView(View(this), lp2)
+            val rlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); rlp.setMargins(0, 0, 0, dp(8)); row.layoutParams = rlp
+            row.tag = "header"; rowsBox.addView(row)
+            i += 2
         }
         val untagged = tracks.filter { it.tags.isEmpty() }.sortedBy { it.title }
         shown = untagged; pageTotal = untagged.size
