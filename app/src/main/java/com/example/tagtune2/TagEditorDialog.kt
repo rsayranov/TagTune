@@ -114,11 +114,11 @@ object TagEditorDialog {
         tagInput.dropDownWidth = ViewGroup.LayoutParams.MATCH_PARENT
         tagInput.dropDownHeight = ViewGroup.LayoutParams.WRAP_CONTENT
         tagInput.dropDownVerticalOffset = dp(ctx, 6)
-        tagInput.dropDownBackgroundDrawable = GradientDrawable().apply {
+        tagInput.setDropDownBackgroundDrawable(GradientDrawable().apply {
             setColor(Color.argb(214, 22, 18, 28))
             cornerRadius = dp(ctx, 12).toFloat()
             setStroke(dp(ctx, 1), Color.argb(70, 255, 255, 255))
-        }
+        })
         tagInput.setTokenizer(object : MultiAutoCompleteTextView.Tokenizer {
             override fun findTokenStart(text: CharSequence, cursor: Int): Int {
                 var i = cursor
