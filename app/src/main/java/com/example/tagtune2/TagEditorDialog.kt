@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Filter
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -43,6 +44,40 @@ object TagEditorDialog {
     @Volatile var _pendingCoverView: ImageView? = null
     @Volatile var _pendingDraft: Draft? = null
 
+    /* компактные подсказки: максимум 5, высота по содержимому, «стеклянный» фон */
+    private class TagSuggestAdapter(ctx: Context, private val all: List<String>) :
+        ArrayAdapter<String>(ctx, 0, ArrayList()) {
+        private fun d(n: Int) = (context.resources.displayMetrics.density * n).toInt()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val tv = (convertView as? TextView) ?: TextView(context)
+            tv.text = getItem(position)
+            tv.textSize = 14f
+            tv.setTextColor(Color.WHITE)
+            tv.setSingleLine(true)
+            tv.setPadding(d(14), d(9), d(14), d(9))
+            tv.background = null
+            return tv
+        }
+        override fun getFilter(): Filter = object : Filter() {
+            override fun performFiltering(constraint: CharSequence?): FilterResults {
+                val q = constraint?.toString()?.trim()?.removePrefix("#")?.lowercase() ?: ""
+                val matched = if (q.isEmpty()) all else all.filter { it.contains(q, true) }
+                val top = matched.take(5)
+                val r = FilterResults()
+                r.values = top
+                r.count = top.size
+                return r
+            }
+            override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
+                clear()
+                @Suppress("UNCHECKED_CAST")
+                val list = (results?.values as? List<String>) ?: emptyList()
+                addAll(list)
+                notifyDataSetChanged()
+            }
+        }
+    }
+
     fun show(
         ctx: Context,
         track: MainActivity.Track,
@@ -59,7 +94,6 @@ object TagEditorDialog {
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(ctx, 16), dp(ctx, 8), dp(ctx, 16), 0)
 
-        /* ---------- хештеги: всегда на виду ---------- */
         val tagsLabel = TextView(ctx)
         tagsLabel.text = "Хештеги"
         tagsLabel.setTextColor(Color.parseColor("#BBBBCC"))
@@ -76,8 +110,15 @@ object TagEditorDialog {
         tagInput.setTextColor(Color.WHITE)
         tagInput.setHintTextColor(Color.GRAY)
         tagInput.threshold = 1
-        tagInput.dropDownHeight = dp(ctx, 220)
-        tagInput.setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, suggestions))
+        tagInput.setAdapter(TagSuggestAdapter(ctx, suggestions))
+        tagInput.dropDownWidth = ViewGroup.LayoutParams.MATCH_PARENT
+        tagInput.dropDownHeight = ViewGroup.LayoutParams.WRAP_CONTENT
+        tagInput.dropDownVerticalOffset = dp(ctx, 6)
+        tagInput.dropDownBackgroundDrawable = GradientDrawable().apply {
+            setColor(Color.argb(214, 22, 18, 28))
+            cornerRadius = dp(ctx, 12).toFloat()
+            setStroke(dp(ctx, 1), Color.argb(70, 255, 255, 255))
+        }
         tagInput.setTokenizer(object : MultiAutoCompleteTextView.Tokenizer {
             override fun findTokenStart(text: CharSequence, cursor: Int): Int {
                 var i = cursor
@@ -98,7 +139,6 @@ object TagEditorDialog {
         tagInput.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8))
         box.addView(tagInput)
 
-        /* ---------- спойлер «ещё»: обложка + поля ---------- */
         val spoilerHead = LinearLayout(ctx)
         spoilerHead.orientation = LinearLayout.HORIZONTAL
         spoilerHead.gravity = Gravity.CENTER_VERTICAL
@@ -253,7 +293,6 @@ object TagEditorDialog {
                 dialog.dismiss()
             }
 
-            /* клавиша ввода ведёт себя точно как «Сохранить» в части хештегов */
             tagInput.setOnEditorActionListener { _, _, _ ->
                 val add = tagInput.text.toString()
                     .split(Regex("[\\s,]+"))
