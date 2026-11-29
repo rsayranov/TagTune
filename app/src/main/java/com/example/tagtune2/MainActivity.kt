@@ -208,7 +208,6 @@ class MainActivity : Activity() {
     private val GRAY = Color.parseColor("#8D81A3"); private val WHITE = Color.parseColor("#EEEEF5")
     private val CARD_BG = Color.parseColor("#1E1E2A"); private val BUBBLE_BG = Color.argb(51, 160, 160, 160)
     private val FMT_BUBBLE = Color.argb(128, 160, 160, 160)
-    private val LOSSLESS_GREEN = Color.parseColor("#3DDC84"); private val LOSSY_ORANGE = Color.parseColor("#FF9800")
     private val CACHE_VER = 5; private val HEAD_BYTES = 1024 * 1024
     private val AUDIO_EXTS = setOf("mp3", "flac", "ogg", "oga", "opus", "m4a")
     private val SEARCH_PULL_DP = 44; private val DISMISS_FLING_DP = 34; private val PLAYER_FLING_DP = 40
@@ -336,10 +335,7 @@ class MainActivity : Activity() {
     private fun openCrashLogDialog() {
         val text = if (crashFile().exists()) crashFile().readText() else "Крашей не зафиксировано."
         val scroll = ScrollView(this); val tv = TextView(this); tv.text = text; tv.typeface = Typeface.MONOSPACE; tv.textSize = 11f; tv.setTextColor(WHITE); tv.setTextIsSelectable(true); tv.setPadding(dp(16), dp(8), dp(16), dp(16)); scroll.addView(tv)
-        AlertDialog.Builder(this).setTitle("Логи ошибок").setView(scroll)
-            .setPositiveButton("Скопировать") { _, _ -> val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager; cm.setPrimaryClip(ClipData.newPlainText("tagtune crash log", text)); Toast.makeText(this, "Скопировано в буфер", Toast.LENGTH_SHORT).show() }
-            .setNeutralButton("Очистить") { _, _ -> crashFile().delete(); Toast.makeText(this, "Лог очищен", Toast.LENGTH_SHORT).show() }
-            .setNegativeButton("Закрыть", null).show()
+        AlertDialog.Builder(this).setTitle("Логи ошибок").setView(scroll).setPositiveButton("Скопировать") { _, _ -> val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager; cm.setPrimaryClip(ClipData.newPlainText("tagtune crash log", text)); Toast.makeText(this, "Скопировано в буфер", Toast.LENGTH_SHORT).show() }.setNeutralButton("Очистить") { _, _ -> crashFile().delete(); Toast.makeText(this, "Лог очищен", Toast.LENGTH_SHORT).show() }.setNegativeButton("Закрыть", null).show()
     }
     private fun openAccentDialog() {
         val current = prefs().getInt("accent_idx", 0)
@@ -388,9 +384,7 @@ class MainActivity : Activity() {
         val dateStr = if (mod > 0) SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(mod)) else "неизвестно"
         val text = "Адрес:\n${t.uri}\n\nДата изменения:\n$dateStr\n\nРазмер:\n${humanSize(size)}"
         val scroll = ScrollView(this); val tv = TextView(this); tv.text = text; tv.textSize = 13f; tv.setTextColor(WHITE); tv.setTextIsSelectable(true); tv.setPadding(dp(16), dp(8), dp(16), dp(16)); tv.setLineSpacing(dp(3).toFloat(), 1f); scroll.addView(tv)
-        AlertDialog.Builder(this).setTitle(name).setView(scroll)
-            .setPositiveButton("Скопировать") { _, _ -> val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager; cm.setPrimaryClip(ClipData.newPlainText("file info", text)); Toast.makeText(this, "Скопировано в буфер", Toast.LENGTH_SHORT).show() }
-            .setNegativeButton("Закрыть", null).show()
+        AlertDialog.Builder(this).setTitle(name).setView(scroll).setPositiveButton("Скопировать") { _, _ -> val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager; cm.setPrimaryClip(ClipData.newPlainText("file info", text)); Toast.makeText(this, "Скопировано в буфер", Toast.LENGTH_SHORT).show() }.setNegativeButton("Закрыть", null).show()
     }
     private fun shareTrack(t: Track) {
         val mime = when (t.format) { "MP3" -> "audio/mpeg"; "FLAC" -> "audio/flac"; "OGG" -> "audio/ogg"; "OPUS" -> "audio/opus"; "M4A", "ALAC" -> "audio/mp4"; else -> "audio/*" }
@@ -398,17 +392,15 @@ class MainActivity : Activity() {
         startActivity(Intent.createChooser(i, "Поделиться треком"))
     }
     private fun confirmDelete(t: Track) {
-        AlertDialog.Builder(this).setTitle("Удалить файл?").setMessage("${t.title} — ${t.artist}\nФайл будет удалён с устройства безвозвратно.")
-            .setPositiveButton("Удалить") { _, _ ->
-                Thread {
-                    val ok = DocumentFile.fromSingleUri(this, Uri.parse(t.uri))?.delete() == true
-                    runOnUiThread {
-                        if (ok) { if (PlayerState.uri == t.uri) PlayerService.cmd(this, "stop"); tracks = tracks.filter { it.uri != t.uri }; saveLibraryCache(); rebuildContent(); Toast.makeText(this, "Удалено", Toast.LENGTH_SHORT).show() }
-                        else Toast.makeText(this, "Не удалось удалить", Toast.LENGTH_SHORT).show()
-                    }
-                }.start()
-            }
-            .setNegativeButton("Отмена", null).show()
+        AlertDialog.Builder(this).setTitle("Удалить файл?").setMessage("${t.title} — ${t.artist}\nФайл будет удалён с устройства безвозвратно.").setPositiveButton("Удалить") { _, _ ->
+            Thread {
+                val ok = DocumentFile.fromSingleUri(this, Uri.parse(t.uri))?.delete() == true
+                runOnUiThread {
+                    if (ok) { if (PlayerState.uri == t.uri) PlayerService.cmd(this, "stop"); tracks = tracks.filter { it.uri != t.uri }; saveLibraryCache(); rebuildContent(); Toast.makeText(this, "Удалено", Toast.LENGTH_SHORT).show() }
+                    else Toast.makeText(this, "Не удалось удалить", Toast.LENGTH_SHORT).show()
+                }
+            }.start()
+        }.setNegativeButton("Отмена", null).show()
     }
     private fun saveLibraryCache() {
         try {
@@ -438,8 +430,7 @@ class MainActivity : Activity() {
             out
         } catch (e: Exception) { emptyList() }
     }
-    /* ---------- морф обложки между миниплеером и большим плеером ---------- */
-    private fun coverMorph(from: ImageView, to: ImageView, bm: Bitmap?, endRadius: Float, end: () -> Unit) {
+    private fun coverMorph(from: ImageView, to: View, bm: Bitmap?, endRadius: Float, end: () -> Unit) {
         val a = IntArray(2); from.getLocationOnScreen(a); val b = IntArray(2); to.getLocationOnScreen(b)
         val fw = from.width; val fh = from.height; val tw = to.width; val th = to.height
         if (fw == 0 || fh == 0 || tw == 0 || th == 0) { end(); return }
@@ -510,10 +501,8 @@ class MainActivity : Activity() {
         glass.cornerRadius = dp(999).toFloat(); glass.setStroke(dp(1), Color.argb(110, 255, 255, 255))
         val sheen = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(64, 255, 255, 255), Color.argb(0, 255, 255, 255)))
         sheen.cornerRadius = dp(999).toFloat()
-        nbBar.background = LayerDrawable(arrayOf(glass, sheen))
-        nbBar.elevation = dp(14).toFloat()
-        nbBar.setPadding(dp(14), dp(10), dp(14), dp(10))
-        nbBar.visibility = View.GONE
+        nbBar.background = LayerDrawable(arrayOf(glass, sheen)); nbBar.elevation = dp(14).toFloat()
+        nbBar.setPadding(dp(14), dp(10), dp(14), dp(10)); nbBar.visibility = View.GONE
         nbBar.tapListener = { ev -> if (!hitView(nbPlay, ev) && !hitView(nbNext, ev)) showPlayer() }
         nbBar.flingListener = { dx, dy -> if (!PlayerState.playing && abs(dx) > abs(dy) && abs(dx) > dp(DISMISS_FLING_DP)) nbBar.visibility = View.GONE }
         nbCover = ImageView(this); nbCover.scaleType = ImageView.ScaleType.CENTER_CROP; nbCover.setBackgroundColor(Color.parseColor("#2A2A3A")); nbCover.clipToOutline = true
@@ -659,10 +648,7 @@ class MainActivity : Activity() {
         nbCover.visibility = View.INVISIBLE
         morphing = true
         playerScreen.post {
-            coverMorph(nbCover, coverFrame, bm, dp(16).toFloat()) {
-                libScreen.visibility = View.GONE; libScreen.alpha = 1f
-                nbCover.visibility = View.VISIBLE; morphing = false
-            }
+            coverMorph(nbCover, coverFrame, bm, dp(16).toFloat()) { libScreen.visibility = View.GONE; libScreen.alpha = 1f; nbCover.visibility = View.VISIBLE; morphing = false }
             playerScreen.animate().alpha(1f).setDuration(MORPH_MS).start()
             libScreen.animate().alpha(0f).setDuration(MORPH_MS).start()
         }
@@ -679,11 +665,7 @@ class MainActivity : Activity() {
             npCover.visibility = View.INVISIBLE; npCover2.visibility = View.INVISIBLE
             morphing = true
             libScreen.post {
-                coverMorph(npCover, nbCover, bm, nbCover.height / 2f) {
-                    playerScreen.visibility = View.GONE; playerScreen.alpha = 1f
-                    npCover.visibility = View.VISIBLE; npCover2.visibility = if (frontIsA) View.INVISIBLE else View.VISIBLE
-                    libScreen.alpha = 1f; morphing = false
-                }
+                coverMorph(npCover, nbCover, bm, nbCover.height / 2f) { playerScreen.visibility = View.GONE; playerScreen.alpha = 1f; npCover.visibility = View.VISIBLE; npCover2.visibility = if (frontIsA) View.INVISIBLE else View.VISIBLE; libScreen.alpha = 1f; morphing = false }
                 libScreen.animate().alpha(1f).setDuration(MORPH_MS).start()
                 playerScreen.animate().alpha(0f).setDuration(MORPH_MS).start()
             }
@@ -913,8 +895,7 @@ class MainActivity : Activity() {
         val t = LinearLayout(this); t.orientation = LinearLayout.VERTICAL; t.gravity = Gravity.CENTER_VERTICAL; t.background = pillBg(CARD_BG, 16); t.setPadding(dp(14), dp(12), dp(14), dp(12)); t.minimumHeight = dp(92)
         val cnt = TextView(this); cnt.text = item.third.toString(); cnt.textSize = 24.2f; cnt.setTypeface(Typeface.DEFAULT_BOLD); cnt.setTextColor(ACCENT)
         val nm = TextView(this); nm.text = item.second; nm.textSize = 14f; nm.setTextColor(WHITE); nm.setSingleLine(true); nm.ellipsize = TextUtils.TruncateAt.END; nm.setPadding(0, dp(4), 0, 0)
-        t.addView(cnt); t.addView(nm)
-        t.setOnClickListener { goTab(item.first) }
+        t.addView(cnt); t.addView(nm); t.setOnClickListener { goTab(item.first) }
         return t
     }
     private fun addMenuRows() {
@@ -937,8 +918,7 @@ class MainActivity : Activity() {
             val lp2 = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f); lp2.setMargins(dp(8), 0, 0, 0)
             if (i + 1 < items.size) row.addView(menuTile(items[i + 1]), lp2) else row.addView(View(this), lp2)
             val rlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); rlp.setMargins(0, 0, 0, dp(8)); row.layoutParams = rlp
-            row.tag = "header"; rowsBox.addView(row)
-            i += 2
+            row.tag = "header"; rowsBox.addView(row); i += 2
         }
         val untagged = tracks.filter { it.tags.isEmpty() }.sortedBy { it.title }
         shown = untagged; pageTotal = untagged.size
@@ -1046,9 +1026,7 @@ class MainActivity : Activity() {
                     if (df != null) {
                         val newTrack = readTrack(df)
                         tracks = tracks.map { if (it.uri == t.uri) newTrack else it }
-                        saveLibraryCache(); rebuildContent()
-                        lastPlayerUri = null
-                        refreshNow()
+                        saveLibraryCache(); rebuildContent(); lastPlayerUri = null; refreshNow()
                     }
                 }
             }
