@@ -1,5 +1,6 @@
 package com.example.tagtune2
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
@@ -56,6 +57,7 @@ import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.animation.addListener
 import androidx.documentfile.provider.DocumentFile
 import com.example.tagtune2.utils.TagParser
 import org.jaudiotagger.audio.AudioFileIO
@@ -209,7 +211,7 @@ class MainActivity : Activity() {
     private val CACHE_VER = 5; private val HEAD_BYTES = 1024 * 1024
     private val AUDIO_EXTS = setOf("mp3", "flac", "ogg", "oga", "opus", "m4a")
     private val SEARCH_PULL_DP = 44; private val DISMISS_FLING_DP = 34; private val PLAYER_FLING_DP = 40
-    private val TRANS_MS = 300L
+    private val TRANS_MS = 280L
     private lateinit var libScreen: LinearLayout; private lateinit var playerScreen: LinearLayout
     private lateinit var settingsScreen: LinearLayout; private lateinit var lyricsScreen: LyricsScreen
     private lateinit var headTitle: TextView; private lateinit var sortBtn: IconView; private lateinit var status: TextView
@@ -236,8 +238,9 @@ class MainActivity : Activity() {
     private var bigCoverBm: Bitmap? = null; private var bigCoverUri: String? = null; private var lastPlayerUri: String? = null
     private var scanRunning = false; private var pullDownY = 0f
     private var searchShown = false; private var searchQuery = ""; private var updatingSearch = false
-    private var transitioning = false
     private var miniHidden = false
+    private var miniContentH = 0
+    private var miniAnim: ValueAnimator? = null
     private val miniIdle = Runnable { setMiniHidden(false) }
     private val thumbCache = object : LruCache<String, Bitmap>(80) {}
     private val thumbPool = Executors.newFixedThreadPool(2)
@@ -300,10 +303,34 @@ class MainActivity : Activity() {
         val b = Button(this); b.text = text; b.isAllCaps = false; b.textSize = 15f; b.setTextColor(WHITE); b.gravity = Gravity.CENTER; b.background = pillBg(CARD_BG, 12); b.setOnClickListener { click() }
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)); lp.setMargins(0, dp(8), 0, 0); b.layoutParams = lp; return b
     }
+    private fun miniLpRestore() {
+        val lp = nbBar.layoutParams as LinearLayout.LayoutParams
+        lp.height = LinearLayout.LayoutParams.WRAP_CONTENT; lp.topMargin = dp(10); lp.bottomMargin = dp(8)
+        nbBar.layoutParams = lp
+    }
     private fun setMiniHidden(hidden: Boolean) {
         if (miniHidden == hidden) return
+        if (hidden && PlayerState.uri == null) return
         miniHidden = hidden
-        nbBar.animate().translationY(if (hidden) (nbBar.height + dp(24)).toFloat() else 0f).alpha(if (hidden) 0f else 1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        miniAnim?.cancel()
+        val lp = nbBar.layoutParams as LinearLayout.LayoutParams
+        if (miniContentH == 0) miniContentH = if (nbBar.height > 0) nbBar.height else dp(92)
+        if (hidden) {
+            nbBar.animate().translationY((miniContentH + dp(24)).toFloat()).alpha(0f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
+            val from = if (lp.height > 0) lp.height else miniContentH
+            val va = ValueAnimator.ofInt(from, 0); va.duration = 180; va.interpolator = DecelerateInterpolator()
+            va.addUpdateListener { lp.height = it.animatedValue as Int; lp.topMargin = 0; lp.bottomMargin = 0; nbBar.layoutParams = lp }
+            va.addListener(onEnd = { nbBar.visibility = View.GONE })
+            va.start(); miniAnim = va
+        } else {
+            if (PlayerState.uri == null) { miniHidden = true; return }
+            nbBar.visibility = View.VISIBLE
+            nbBar.animate().translationY(0f).alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+            val va = ValueAnimator.ofInt(0, miniContentH); va.duration = 220; va.interpolator = DecelerateInterpolator()
+            va.addUpdateListener { lp.height = it.animatedValue as Int; lp.topMargin = 0; lp.bottomMargin = 0; nbBar.layoutParams = lp }
+            va.addListener(onEnd = { miniLpRestore() })
+            va.start(); miniAnim = va
+        }
     }
     private fun attachAutoScroll(hsv: HorizontalScrollView) {
         scrollDirs[hsv] = 1; scrollTouch[hsv] = 0L
@@ -492,8 +519,9 @@ class MainActivity : Activity() {
         nbBar.flingListener = { dx, dy -> if (!PlayerState.playing && abs(dx) > abs(dy) && abs(dx) > dp(DISMISS_FLING_DP)) nbBar.visibility = View.GONE }
         nbCover = ImageView(this); nbCover.scaleType = ImageView.ScaleType.CENTER_CROP; nbCover.setBackgroundColor(Color.parseColor("#2A2A3A")); nbCover.clipToOutline = true
         nbCover.outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setOval(0, 0, v.width, v.height) } }
+        nbCover.setOnClickListener { showPlayer() }
         nbBar.addView(nbCover, LinearLayout.LayoutParams(dp(72), dp(72)))
-        val nbInfo = LinearLayout(this); nbInfo.orientation = LinearLayout.VERTICAL; nbInfo.setPadding(dp(12), 0, dp(8), 0)
+        val nbInfo = LinearLayout(this); nbInfo.orientation = LinearLayout.VERTICAL; nbInfo.setPadding(dp(12), 0, dp(8), 0); nbInfo.isClickable = true; nbInfo.setOnClickListener { showPlayer() }
         val nbTitlePair = marqueeText(15f, WHITE, Gravity.START); nbTitle = nbTitlePair.second; nbTitle.text = "Ничего не играет"
         nbInfo.addView(nbTitlePair.first, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val nbArtistPair = marqueeText(13f, ACCENT, Gravity.START); nbArtist = nbArtistPair.second
@@ -510,6 +538,7 @@ class MainActivity : Activity() {
         hclick(nbNext) { PlayerService.cmd(this, "next") }
         val nbNextLp = LinearLayout.LayoutParams(dp(40), dp(40)); nbNextLp.setMargins(dp(4), 0, 0, 0); nbBar.addView(nbNext, nbNextLp)
         val nbLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); nbLp.setMargins(0, dp(10), 0, dp(8)); libScreen.addView(nbBar, nbLp)
+        nbBar.post { miniContentH = nbBar.height }
         root.addView(libScreen, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         playerScreen = LinearLayout(this); playerScreen.orientation = LinearLayout.VERTICAL; playerScreen.setPadding(dp(14), dp(10), dp(14), dp(14)); playerScreen.visibility = View.GONE
         playerScreen.setBackgroundColor(Color.parseColor("#0D0A12"))
@@ -625,28 +654,24 @@ class MainActivity : Activity() {
     }
     private fun openLyrics() { val t = curTrack(); libScreen.visibility = View.GONE; settingsScreen.visibility = View.GONE; playerScreen.visibility = View.GONE; lyricsScreen.open(t, t?.coverPath) }
     private fun showPlayer() {
-        if (playerScreen.visibility == View.VISIBLE || transitioning) return
-        transitioning = true
+        if (playerScreen.visibility == View.VISIBLE) return
         settingsScreen.visibility = View.GONE; lyricsScreen.visibility = View.GONE
         lastPlayerUri = null; refreshNow()
         libScreen.visibility = View.VISIBLE; libScreen.alpha = 1f
         playerScreen.visibility = View.VISIBLE
-        playerScreen.post {
-            playerScreen.pivotX = playerScreen.width / 2f; playerScreen.pivotY = playerScreen.height.toFloat()
-            playerScreen.alpha = 0f; playerScreen.scaleX = 0.9f; playerScreen.scaleY = 0.9f; playerScreen.translationY = dp(40).toFloat()
-            playerScreen.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(TRANS_MS).setInterpolator(DecelerateInterpolator()).withEndAction { transitioning = false }.start()
-        }
+        playerScreen.alpha = 0f; playerScreen.translationY = dp(30).toFloat(); playerScreen.scaleX = 0.96f; playerScreen.scaleY = 0.96f
+        playerScreen.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(TRANS_MS).setInterpolator(DecelerateInterpolator()).start()
+        handler.postDelayed({ libScreen.visibility = View.GONE; libScreen.alpha = 1f }, TRANS_MS + 30)
     }
     private fun showSettings() { libScreen.visibility = View.GONE; playerScreen.visibility = View.GONE; lyricsScreen.visibility = View.GONE; settingsScreen.visibility = View.VISIBLE; renderFolders() }
     private fun showLibrary() {
-        if (transitioning) return
-        transitioning = true
         settingsScreen.visibility = View.GONE; lyricsScreen.visibility = View.GONE
         libScreen.visibility = View.VISIBLE; libScreen.alpha = 1f
-        miniHidden = false; nbBar.animate().cancel(); nbBar.translationY = 0f; nbBar.alpha = 1f
-        playerScreen.pivotX = playerScreen.width / 2f; playerScreen.pivotY = playerScreen.height.toFloat()
-        playerScreen.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).translationY(dp(40).toFloat()).setDuration(TRANS_MS).setInterpolator(DecelerateInterpolator()).withEndAction {
-            playerScreen.visibility = View.GONE; playerScreen.alpha = 1f; playerScreen.scaleX = 1f; playerScreen.scaleY = 1f; playerScreen.translationY = 0f; transitioning = false
+        miniHidden = false; miniAnim?.cancel(); miniLpRestore()
+        nbBar.animate().cancel(); nbBar.translationY = 0f; nbBar.alpha = 1f
+        if (PlayerState.uri != null) nbBar.visibility = View.VISIBLE
+        playerScreen.animate().alpha(0f).translationY(dp(30).toFloat()).scaleX(0.96f).scaleY(0.96f).setDuration(TRANS_MS).setInterpolator(DecelerateInterpolator()).withEndAction {
+            playerScreen.visibility = View.GONE; playerScreen.alpha = 1f; playerScreen.translationY = 0f; playerScreen.scaleX = 1f; playerScreen.scaleY = 1f
         }.start()
     }
     override fun onBackPressed() {
@@ -1035,7 +1060,11 @@ class MainActivity : Activity() {
         nbArtist.text = PlayerState.artist
         val fbt = fmtBubbleText(t); nbFormat.text = fbt; nbFormat.background = fmtBubble(); nbFormat.visibility = if (fbt.isEmpty()) View.GONE else View.VISIBLE
         nbPlay.icon = if (playing) "pause" else "play"
-        if (PlayerState.uri == null) nbBar.visibility = View.GONE else if (playing && !miniHidden) nbBar.visibility = View.VISIBLE
+        if (PlayerState.uri == null) {
+            miniHidden = false; miniAnim?.cancel(); miniLpRestore()
+            nbBar.animate().cancel(); nbBar.translationY = 0f; nbBar.alpha = 1f
+            nbBar.visibility = View.GONE
+        } else if (playing && !miniHidden) nbBar.visibility = View.VISIBLE
         playI.icon = if (playing) "pause" else "play"
         shufI.icon = if (PlayerState.shuffleOn) "shuffle" else "shuffleOff"; shufI.setColor(if (PlayerState.shuffleOn) ACCENT else GRAY)
         repI.icon = if (PlayerState.repeatMode == 2) "repeat1" else "repeat"; repI.setColor(if (PlayerState.repeatMode > 0) ACCENT else GRAY)
@@ -1049,6 +1078,7 @@ class MainActivity : Activity() {
         val items = ArrayList(shown.map { QItem(it.uri, it.title, it.artist) })
         PlayerState.coverPath = t.coverPath
         PlayerService.cmd(this, "play", items, shown.indexOf(t))
+        miniHidden = false; miniLpRestore(); nbBar.translationY = 0f; nbBar.alpha = 1f
         nbBar.visibility = View.VISIBLE; bigCoverUri = null; bigCoverBm = null
         bindThumb(nbCover, t.coverPath)
         if (playerScreen.visibility == View.VISIBLE) { lastPlayerUri = null; refreshNow() }
