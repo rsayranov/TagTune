@@ -1,5 +1,6 @@
 package com.example.tagtune2
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
@@ -17,6 +18,7 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -43,6 +45,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -54,6 +57,7 @@ import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.animation.addListener
 import androidx.documentfile.provider.DocumentFile
 import com.example.tagtune2.utils.TagParser
 import org.jaudiotagger.audio.AudioFileIO
@@ -88,6 +92,7 @@ class TapBarLayout(context: android.content.Context) : LinearLayout(context) {
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean { flingListener?.invoke(e2.x - (e1?.x ?: e2.x), e2.y - (e1?.y ?: e2.y)); return true }
     })
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean { gd.onTouchEvent(ev); return super.dispatchTouchEvent(ev) }
+    override fun onTouchEvent(ev: MotionEvent): Boolean = true
 }
 class FlowLayout(context: android.content.Context) : ViewGroup(context) {
     var maxRows = 0; var overflowCount = 0; var centerRows = false
@@ -207,8 +212,10 @@ class MainActivity : Activity() {
     private val CACHE_VER = 5; private val HEAD_BYTES = 1024 * 1024
     private val AUDIO_EXTS = setOf("mp3", "flac", "ogg", "oga", "opus", "m4a")
     private val SEARCH_PULL_DP = 44; private val DISMISS_FLING_DP = 34; private val PLAYER_FLING_DP = 40
+    private val MORPH_MS = 340L
     private lateinit var libScreen: LinearLayout; private lateinit var playerScreen: LinearLayout
     private lateinit var settingsScreen: LinearLayout; private lateinit var lyricsScreen: LyricsScreen
+    private lateinit var coverFrame: FrameLayout
     private lateinit var headTitle: TextView; private lateinit var sortBtn: IconView; private lateinit var status: TextView
     private lateinit var contentBox: LinearLayout; private lateinit var rowsBox: LinearLayout
     private lateinit var contentScroll: ScrollView; private lateinit var searchInput: EditText; private lateinit var foldersBox: LinearLayout
@@ -233,6 +240,7 @@ class MainActivity : Activity() {
     private var bigCoverBm: Bitmap? = null; private var bigCoverUri: String? = null; private var lastPlayerUri: String? = null
     private var scanRunning = false; private var pullDownY = 0f
     private var searchShown = false; private var searchQuery = ""; private var updatingSearch = false
+    private var morphing = false
     private val thumbCache = object : LruCache<String, Bitmap>(80) {}
     private val thumbPool = Executors.newFixedThreadPool(2)
     private val handler = Handler(Looper.getMainLooper()); private val marqueeHandler = Handler(Looper.getMainLooper())
@@ -259,7 +267,6 @@ class MainActivity : Activity() {
     private fun cacheFile() = File(filesDir, "library_cache.json")
     private fun crashFile() = File(filesDir, "crash_log.txt")
     private fun accentAlpha(a: Int): Int = (ACCENT and 0x00FFFFFF) or (a shl 24)
-    private fun bubbleColor(format: String): Int = if (format == "FLAC" || format == "ALAC") LOSSLESS_GREEN else LOSSY_ORANGE
     private fun fmtBubble(): GradientDrawable = GradientDrawable().apply { setColor(FMT_BUBBLE); cornerRadius = dp(6).toFloat() }
     private fun fmtBubbleText(t: Track?): String { if (t == null) return ""; return if (t.bitrateKbps > 0) "${t.format} ${t.bitrateKbps}kbps" else t.format }
     private fun hitView(v: View, ev: MotionEvent): Boolean { val l = IntArray(2); v.getLocationOnScreen(l); return ev.rawX >= l[0] && ev.rawX <= l[0] + v.width && ev.rawY >= l[1] && ev.rawY <= l[1] + v.height }
@@ -431,6 +438,33 @@ class MainActivity : Activity() {
             out
         } catch (e: Exception) { emptyList() }
     }
+    /* ---------- морф обложки между миниплеером и большим плеером ---------- */
+    private fun coverMorph(from: ImageView, to: ImageView, bm: Bitmap?, endRadius: Float, end: () -> Unit) {
+        val a = IntArray(2); from.getLocationOnScreen(a); val b = IntArray(2); to.getLocationOnScreen(b)
+        val fw = from.width; val fh = from.height; val tw = to.width; val th = to.height
+        if (fw == 0 || fh == 0 || tw == 0 || th == 0) { end(); return }
+        val ov = ImageView(this); ov.scaleType = ImageView.ScaleType.CENTER_CROP; ov.setImageBitmap(bm)
+        ov.setBackgroundColor(Color.parseColor("#1E1E2A")); ov.clipToOutline = true
+        var rad = fh / 2f
+        ov.outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, rad) } }
+        val lp = FrameLayout.LayoutParams(tw, th); lp.leftMargin = b[0]; lp.topMargin = b[1]
+        val overlay = FrameLayout(this); overlay.addView(ov, lp)
+        window.addContentView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val sx = fw.toFloat() / tw; val sy = fh.toFloat() / th
+        val dx = (a[0] - b[0]).toFloat(); val dy = (a[1] - b[1]).toFloat()
+        ov.pivotX = 0f; ov.pivotY = 0f; ov.scaleX = sx; ov.scaleY = sy; ov.translationX = dx; ov.translationY = dy
+        val startRad = fh / 2f
+        val va = ValueAnimator.ofFloat(0f, 1f); va.duration = MORPH_MS; va.interpolator = DecelerateInterpolator()
+        va.addUpdateListener {
+            val f = it.animatedFraction
+            rad = startRad + (endRadius - startRad) * f
+            ov.translationX = dx * (1 - f); ov.translationY = dy * (1 - f)
+            ov.scaleX = sx + (1 - sx) * f; ov.scaleY = sy + (1 - sy) * f
+            ov.invalidateOutline()
+        }
+        va.addListener(onEnd = { (overlay.parent as? ViewGroup)?.removeView(overlay); end() })
+        va.start()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashHandler()
@@ -472,8 +506,14 @@ class MainActivity : Activity() {
         }
         contentScroll.setOnScrollChangeListener { _, _, scrollY, _, _ -> if (visibleLimit < pageTotal && scrollY + contentScroll.height >= contentBox.height - dp(240)) { visibleLimit += 100; rebuildRows(false) } }
         nbBar = TapBarLayout(this); nbBar.orientation = LinearLayout.HORIZONTAL; nbBar.gravity = Gravity.CENTER_VERTICAL
-        nbBar.background = GradientDrawable().apply { setColor(Color.BLACK); setStroke(dp(1), ACCENT); cornerRadius = dp(999).toFloat() }
+        val glass = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.argb(205, 48, 42, 66), Color.argb(175, 24, 20, 34)))
+        glass.cornerRadius = dp(999).toFloat(); glass.setStroke(dp(1), Color.argb(110, 255, 255, 255))
+        val sheen = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(64, 255, 255, 255), Color.argb(0, 255, 255, 255)))
+        sheen.cornerRadius = dp(999).toFloat()
+        nbBar.background = LayerDrawable(arrayOf(glass, sheen))
+        nbBar.elevation = dp(14).toFloat()
         nbBar.setPadding(dp(14), dp(10), dp(14), dp(10))
+        nbBar.visibility = View.GONE
         nbBar.tapListener = { ev -> if (!hitView(nbPlay, ev) && !hitView(nbNext, ev)) showPlayer() }
         nbBar.flingListener = { dx, dy -> if (!PlayerState.playing && abs(dx) > abs(dy) && abs(dx) > dp(DISMISS_FLING_DP)) nbBar.visibility = View.GONE }
         nbCover = ImageView(this); nbCover.scaleType = ImageView.ScaleType.CENTER_CROP; nbCover.setBackgroundColor(Color.parseColor("#2A2A3A")); nbCover.clipToOutline = true
@@ -510,7 +550,7 @@ class MainActivity : Activity() {
             }
         })
         gestureZone.setOnTouchListener { _, ev -> gd.onTouchEvent(ev) }
-        val coverFrame = FrameLayout(this)
+        coverFrame = FrameLayout(this)
         val roundProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(16).toFloat()) } }
         npCover = ImageView(this); npCover.scaleType = ImageView.ScaleType.CENTER_CROP; npCover.setBackgroundColor(Color.parseColor("#1E1E2A")); npCover.clipToOutline = true; npCover.outlineProvider = roundProvider
         npCover2 = ImageView(this); npCover2.scaleType = ImageView.ScaleType.CENTER_CROP; npCover2.setBackgroundColor(Color.parseColor("#1E1E2A")); npCover2.clipToOutline = true; npCover2.outlineProvider = roundProvider
@@ -609,9 +649,50 @@ class MainActivity : Activity() {
         frontIsA = !frontIsA
     }
     private fun openLyrics() { val t = curTrack(); libScreen.visibility = View.GONE; settingsScreen.visibility = View.GONE; playerScreen.visibility = View.GONE; lyricsScreen.open(t, t?.coverPath) }
-    private fun showPlayer() { libScreen.visibility = View.GONE; settingsScreen.visibility = View.GONE; lyricsScreen.visibility = View.GONE; playerScreen.visibility = View.VISIBLE; lastPlayerUri = null; refreshNow() }
+    private fun showPlayer() {
+        if (playerScreen.visibility == View.VISIBLE || morphing) return
+        settingsScreen.visibility = View.GONE; lyricsScreen.visibility = View.GONE
+        lastPlayerUri = null; refreshNow()
+        val bm = bigCoverBm ?: loadBitmap(curTrack()?.coverPath, 360)
+        playerScreen.visibility = View.VISIBLE; playerScreen.alpha = 0f
+        libScreen.visibility = View.VISIBLE; libScreen.alpha = 1f
+        nbCover.visibility = View.INVISIBLE
+        morphing = true
+        playerScreen.post {
+            coverMorph(nbCover, coverFrame, bm, dp(16).toFloat()) {
+                libScreen.visibility = View.GONE; libScreen.alpha = 1f
+                nbCover.visibility = View.VISIBLE; morphing = false
+            }
+            playerScreen.animate().alpha(1f).setDuration(MORPH_MS).start()
+            libScreen.animate().alpha(0f).setDuration(MORPH_MS).start()
+        }
+    }
     private fun showSettings() { libScreen.visibility = View.GONE; playerScreen.visibility = View.GONE; lyricsScreen.visibility = View.GONE; settingsScreen.visibility = View.VISIBLE; renderFolders() }
-    private fun showLibrary() { playerScreen.visibility = View.GONE; settingsScreen.visibility = View.GONE; lyricsScreen.visibility = View.GONE; libScreen.visibility = View.VISIBLE }
+    private fun showLibrary() {
+        if (morphing) return
+        settingsScreen.visibility = View.GONE; lyricsScreen.visibility = View.GONE
+        val fromPlayer = playerScreen.visibility == View.VISIBLE
+        if (fromPlayer && PlayerState.uri != null && nbBar.visibility == View.VISIBLE) {
+            val bm = bigCoverBm ?: loadBitmap(curTrack()?.coverPath, 360)
+            libScreen.visibility = View.VISIBLE; libScreen.alpha = 0f
+            nbCover.visibility = View.VISIBLE
+            npCover.visibility = View.INVISIBLE; npCover2.visibility = View.INVISIBLE
+            morphing = true
+            libScreen.post {
+                coverMorph(npCover, nbCover, bm, nbCover.height / 2f) {
+                    playerScreen.visibility = View.GONE; playerScreen.alpha = 1f
+                    npCover.visibility = View.VISIBLE; npCover2.visibility = if (frontIsA) View.INVISIBLE else View.VISIBLE
+                    libScreen.alpha = 1f; morphing = false
+                }
+                libScreen.animate().alpha(1f).setDuration(MORPH_MS).start()
+                playerScreen.animate().alpha(0f).setDuration(MORPH_MS).start()
+            }
+        } else {
+            playerScreen.visibility = View.GONE; playerScreen.alpha = 1f
+            npCover.visibility = View.VISIBLE
+            libScreen.visibility = View.VISIBLE; libScreen.alpha = 1f
+        }
+    }
     override fun onBackPressed() {
         when {
             lyricsScreen.visibility == View.VISIBLE -> showPlayer()
@@ -1002,7 +1083,7 @@ class MainActivity : Activity() {
         nbArtist.text = PlayerState.artist
         val fbt = fmtBubbleText(t); nbFormat.text = fbt; nbFormat.background = fmtBubble(); nbFormat.visibility = if (fbt.isEmpty()) View.GONE else View.VISIBLE
         nbPlay.icon = if (playing) "pause" else "play"
-        if (playing) nbBar.visibility = View.VISIBLE
+        if (PlayerState.uri == null) nbBar.visibility = View.GONE else if (playing) nbBar.visibility = View.VISIBLE
         playI.icon = if (playing) "pause" else "play"
         shufI.icon = if (PlayerState.shuffleOn) "shuffle" else "shuffleOff"; shufI.setColor(if (PlayerState.shuffleOn) ACCENT else GRAY)
         repI.icon = if (PlayerState.repeatMode == 2) "repeat1" else "repeat"; repI.setColor(if (PlayerState.repeatMode > 0) ACCENT else GRAY)
