@@ -1,13 +1,17 @@
 package com.example.tagtune2
 
+import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -44,7 +48,6 @@ object TagEditorDialog {
     @Volatile var _pendingCoverView: ImageView? = null
     @Volatile var _pendingDraft: Draft? = null
 
-    /* компактные подсказки: максимум 5, высота по содержимому, «стеклянный» фон */
     private class TagSuggestAdapter(ctx: Context, private val all: List<String>) :
         ArrayAdapter<String>(ctx, 0, ArrayList()) {
         private fun d(n: Int) = (context.resources.displayMetrics.density * n).toInt()
@@ -76,6 +79,14 @@ object TagEditorDialog {
                 notifyDataSetChanged()
             }
         }
+    }
+
+    /* размытие всего, что под окном подсказок (Android 12+); ниже — просто плотнее фон */
+    private fun setBehindBlur(ctx: Context, dialog: AlertDialog, on: Boolean) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val eff = if (on) RenderEffect.createBlurEffect(24f, 24f, Shader.TileMode.CLAMP) else null
+        dialog.window?.decorView?.setRenderEffect(eff)
+        (ctx as? Activity)?.window?.decorView?.setRenderEffect(eff)
     }
 
     fun show(
@@ -111,11 +122,12 @@ object TagEditorDialog {
         tagInput.setHintTextColor(Color.GRAY)
         tagInput.threshold = 1
         tagInput.setAdapter(TagSuggestAdapter(ctx, suggestions))
-        tagInput.dropDownWidth = ViewGroup.LayoutParams.MATCH_PARENT
+        tagInput.dropDownWidth = ViewGroup.LayoutParams.WRAP_CONTENT
         tagInput.dropDownHeight = ViewGroup.LayoutParams.WRAP_CONTENT
         tagInput.dropDownVerticalOffset = dp(ctx, 6)
+        tagInput.dropDownHorizontalOffset = 0
         tagInput.setDropDownBackgroundDrawable(GradientDrawable().apply {
-            setColor(Color.argb(214, 22, 18, 28))
+            setColor(Color.argb(235, 22, 18, 28))
             cornerRadius = dp(ctx, 12).toFloat()
             setStroke(dp(ctx, 1), Color.argb(70, 255, 255, 255))
         })
@@ -310,7 +322,19 @@ object TagEditorDialog {
             refreshTags()
         }
 
+        dialog.setOnDismissListener { setBehindBlur(ctx, dialog, false) }
+        tagInput.setOnDismissListener { setBehindBlur(ctx, dialog, false) }
+        tagInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+            override fun afterTextChanged(s: android.text.Editable?) {
+                tagInput.post { if (tagInput.isPopupShowing) setBehindBlur(ctx, dialog, true) }
+            }
+        })
+
         dialog.show()
+        /* ширина подсказок = ширина поля ввода, после layout */
+        tagInput.post { tagInput.dropDownWidth = tagInput.width }
     }
 
     fun applyCoverFromUri(ctx: Context, uri: Uri) {
