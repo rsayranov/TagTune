@@ -202,6 +202,7 @@ class MainActivity : Activity() {
     private var ACCENT = Color.parseColor("#FF4D6D")
     private val GRAY = Color.parseColor("#8D81A3"); private val WHITE = Color.parseColor("#EEEEF5")
     private val CARD_BG = Color.parseColor("#1E1E2A"); private val BUBBLE_BG = Color.argb(51, 160, 160, 160)
+    private val FMT_BUBBLE = Color.argb(128, 160, 160, 160)
     private val LOSSLESS_GREEN = Color.parseColor("#3DDC84"); private val LOSSY_ORANGE = Color.parseColor("#FF9800")
     private val CACHE_VER = 5; private val HEAD_BYTES = 1024 * 1024
     private val AUDIO_EXTS = setOf("mp3", "flac", "ogg", "oga", "opus", "m4a")
@@ -212,11 +213,11 @@ class MainActivity : Activity() {
     private lateinit var contentBox: LinearLayout; private lateinit var rowsBox: LinearLayout
     private lateinit var contentScroll: ScrollView; private lateinit var searchInput: EditText; private lateinit var foldersBox: LinearLayout
     private lateinit var nbBar: TapBarLayout; private lateinit var nbCover: ImageView
-    private lateinit var nbTitle: TextView; private lateinit var nbArtist: TextView; private lateinit var nbFormat: TextView; private lateinit var nbSpecs: TextView
+    private lateinit var nbTitle: TextView; private lateinit var nbArtist: TextView; private lateinit var nbFormat: TextView
     private lateinit var nbPlay: IconView; private lateinit var nbNext: IconView
     private lateinit var npCover: ImageView; private lateinit var npCover2: ImageView; private var frontIsA = true
     private lateinit var pTitle: TextView; private lateinit var pArtist: TextView; private lateinit var pAlbum: TextView
-    private lateinit var pFormat: TextView; private lateinit var pSpecs: TextView
+    private lateinit var pFormat: TextView
     private lateinit var tagsScroll: HorizontalScrollView; private lateinit var tagsRow: LinearLayout
     private lateinit var waveView: WaveformView; private lateinit var tCur: TextView; private lateinit var tDur: TextView
     private lateinit var shufI: IconView; private lateinit var prevI: IconView; private lateinit var playI: IconView
@@ -259,13 +260,9 @@ class MainActivity : Activity() {
     private fun crashFile() = File(filesDir, "crash_log.txt")
     private fun accentAlpha(a: Int): Int = (ACCENT and 0x00FFFFFF) or (a shl 24)
     private fun bubbleColor(format: String): Int = if (format == "FLAC" || format == "ALAC") LOSSLESS_GREEN else LOSSY_ORANGE
+    private fun fmtBubble(): GradientDrawable = GradientDrawable().apply { setColor(FMT_BUBBLE); cornerRadius = dp(6).toFloat() }
+    private fun fmtBubbleText(t: Track?): String { if (t == null) return ""; return if (t.bitrateKbps > 0) "${t.format} ${t.bitrateKbps}kbps" else t.format }
     private fun hitView(v: View, ev: MotionEvent): Boolean { val l = IntArray(2); v.getLocationOnScreen(l); return ev.rawX >= l[0] && ev.rawX <= l[0] + v.width && ev.rawY >= l[1] && ev.rawY <= l[1] + v.height }
-    private fun khzStr(hz: Int): String { if (hz <= 0) return ""; val d = hz / 1000.0; return if (d == d.toLong().toDouble()) "${d.toLong()}kHz" else "${d}kHz" }
-    private fun specsString(t: Track): String {
-        val khz = khzStr(t.sampleRateHz)
-        return if (t.format == "FLAC" || t.format == "ALAC") { val bits = if (t.bitDepth > 0) "${t.bitDepth}-bit" else null; listOfNotNull(bits, khz.takeIf { it.isNotEmpty() }).joinToString("/") }
-        else listOfNotNull(khz.takeIf { it.isNotEmpty() }, if (t.bitrateKbps > 0) "${t.bitrateKbps}kbps" else null).joinToString("/")
-    }
     private fun humanSize(b: Long): String = when {
         b >= 1073741824L -> String.format(Locale.getDefault(), "%.2f ГБ", b / 1073741824.0)
         b >= 1048576L -> String.format(Locale.getDefault(), "%.1f МБ", b / 1048576.0)
@@ -363,7 +360,7 @@ class MainActivity : Activity() {
             val header = TextView(this); header.text = "${g.first().title} — ${g.first().artist} (${g.size})"; header.setTextColor(ACCENT); header.textSize = 14f; header.setPadding(0, dp(8), 0, dp(4)); box.addView(header)
             for (t in g) {
                 val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
-                val tv = TextView(this); tv.text = "${t.format} · ${specsString(t)} · ${t.album}"; tv.setTextColor(WHITE); tv.textSize = 12f
+                val tv = TextView(this); tv.text = "${fmtBubbleText(t)} · ${t.album}"; tv.setTextColor(WHITE); tv.textSize = 12f
                 row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 val del = Button(this); del.text = "🗑"; del.setTextColor(Color.parseColor("#FF6B6B")); del.background = pressCircle(); del.setOnClickListener { confirmDelete(t) }
                 row.addView(del, LinearLayout.LayoutParams(dp(36), dp(36))); box.addView(row)
@@ -489,8 +486,7 @@ class MainActivity : Activity() {
         nbInfo.addView(nbArtistPair.first, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val nbFmtRow = LinearLayout(this); nbFmtRow.orientation = LinearLayout.HORIZONTAL; nbFmtRow.gravity = Gravity.CENTER_VERTICAL; nbFmtRow.setPadding(0, dp(3), 0, 0)
         nbFormat = TextView(this); nbFormat.textSize = 11f; nbFormat.setTypeface(Typeface.DEFAULT_BOLD); nbFormat.setTextColor(WHITE); nbFormat.setPadding(dp(8), dp(2), dp(8), dp(2))
-        nbSpecs = TextView(this); nbSpecs.textSize = 11f; nbSpecs.setTextColor(WHITE); nbSpecs.setPadding(dp(6), 0, 0, 0)
-        nbFmtRow.addView(nbFormat); nbFmtRow.addView(nbSpecs)
+        nbFmtRow.addView(nbFormat)
         nbInfo.addView(nbFmtRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         nbBar.addView(nbInfo, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         nbPlay = IconView(this); nbPlay.icon = "play"; nbPlay.setColor(WHITE); nbPlay.glyphScale = 1f; nbPlay.background = pressCircle()
@@ -539,8 +535,7 @@ class MainActivity : Activity() {
         tCur = TextView(this); tCur.text = "0:00"; tCur.textSize = 13f; tCur.setTextColor(Color.parseColor("#9A93A8")); tCur.gravity = Gravity.START
         val fmtGroup = LinearLayout(this); fmtGroup.orientation = LinearLayout.HORIZONTAL; fmtGroup.gravity = Gravity.CENTER
         pFormat = TextView(this); pFormat.textSize = 13f; pFormat.setTypeface(Typeface.DEFAULT_BOLD); pFormat.setTextColor(WHITE); pFormat.setPadding(dp(10), dp(3), dp(10), dp(3))
-        pSpecs = TextView(this); pSpecs.textSize = 13f; pSpecs.setTextColor(WHITE); pSpecs.setPadding(dp(6), 0, 0, 0)
-        fmtGroup.addView(pFormat); fmtGroup.addView(pSpecs)
+        fmtGroup.addView(pFormat)
         tDur = TextView(this); tDur.text = "0:00"; tDur.textSize = 13f; tDur.setTextColor(Color.parseColor("#9A93A8")); tDur.gravity = Gravity.END
         times.addView(tCur, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         times.addView(fmtGroup, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -834,8 +829,8 @@ class MainActivity : Activity() {
     }
     private fun addPaged(list: List<Track>) { for (t in list.take(visibleLimit)) addTrackRow(t) }
     private fun menuTile(item: Triple<String, String, Int>): View {
-        val t = LinearLayout(this); t.orientation = LinearLayout.VERTICAL; t.background = pillBg(CARD_BG, 16); t.setPadding(dp(14), dp(12), dp(14), dp(12)); t.minimumHeight = dp(92)
-        val cnt = TextView(this); cnt.text = item.third.toString(); cnt.textSize = 22f; cnt.setTypeface(Typeface.DEFAULT_BOLD); cnt.setTextColor(ACCENT)
+        val t = LinearLayout(this); t.orientation = LinearLayout.VERTICAL; t.gravity = Gravity.CENTER_VERTICAL; t.background = pillBg(CARD_BG, 16); t.setPadding(dp(14), dp(12), dp(14), dp(12)); t.minimumHeight = dp(92)
+        val cnt = TextView(this); cnt.text = item.third.toString(); cnt.textSize = 24.2f; cnt.setTypeface(Typeface.DEFAULT_BOLD); cnt.setTextColor(ACCENT)
         val nm = TextView(this); nm.text = item.second; nm.textSize = 14f; nm.setTextColor(WHITE); nm.setSingleLine(true); nm.ellipsize = TextUtils.TruncateAt.END; nm.setPadding(0, dp(4), 0, 0)
         t.addView(cnt); t.addView(nm)
         t.setOnClickListener { goTab(item.first) }
@@ -883,10 +878,9 @@ class MainActivity : Activity() {
         val l2 = TextView(this); l2.text = highlight(t.artist); l2.textSize = 13f; l2.setTextColor(Color.parseColor("#BBBBCC")); l2.setSingleLine(true); l2.ellipsize = TextUtils.TruncateAt.END
         val l3 = TextView(this); l3.text = highlight(t.album + (if (t.year.isNotEmpty()) " · ${t.year}" else "")); l3.textSize = 12f; l3.setTextColor(Color.parseColor("#9A93A8")); l3.setSingleLine(true); l3.ellipsize = TextUtils.TruncateAt.END
         val l4 = LinearLayout(this); l4.orientation = LinearLayout.HORIZONTAL; l4.gravity = Gravity.CENTER_VERTICAL
-        val fmtB = TextView(this); fmtB.text = t.format; fmtB.textSize = 11f; fmtB.setTypeface(Typeface.DEFAULT_BOLD); fmtB.setTextColor(WHITE); fmtB.background = pillBg(bubbleColor(t.format), 99); fmtB.setPadding(dp(8), dp(2), dp(8), dp(2))
-        val specTv = TextView(this); specTv.text = specsString(t); specTv.textSize = 11f; specTv.setTextColor(WHITE); specTv.setPadding(dp(6), 0, 0, 0)
+        val fmtB = TextView(this); fmtB.text = fmtBubbleText(t); fmtB.textSize = 11f; fmtB.setTypeface(Typeface.DEFAULT_BOLD); fmtB.setTextColor(WHITE); fmtB.background = fmtBubble(); fmtB.setPadding(dp(8), dp(2), dp(8), dp(2))
         val tagsTv = TextView(this); tagsTv.text = highlight(t.tags.joinToString(" ") { "#$it" }); tagsTv.textSize = 11f; tagsTv.setTextColor(ACCENT); tagsTv.setSingleLine(true); tagsTv.ellipsize = TextUtils.TruncateAt.END; tagsTv.setPadding(dp(6), 0, 0, 0)
-        l4.addView(fmtB); if (specTv.text.isNotEmpty()) l4.addView(specTv); l4.addView(tagsTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        l4.addView(fmtB); l4.addView(tagsTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(l1); col.addView(l2); col.addView(l3); col.addView(l4)
         rowL.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val editBtn = IconView(this); editBtn.icon = "tags"; editBtn.setColor(GRAY); editBtn.background = pressCircle(); editBtn.setOnClickListener { openEditor(t) }
@@ -911,10 +905,9 @@ class MainActivity : Activity() {
             val yr = list.map { it.year }.firstOrNull { it.isNotEmpty() } ?: ""
             val l3 = TextView(this); l3.text = if (yr.isNotEmpty()) yr else "Год не указан"; l3.textSize = 12f; l3.setTextColor(Color.parseColor("#9A93A8"))
             val l4 = LinearLayout(this); l4.orientation = LinearLayout.HORIZONTAL; l4.gravity = Gravity.CENTER_VERTICAL
-            val fmtB = TextView(this); fmtB.text = first.format; fmtB.textSize = 11f; fmtB.setTypeface(Typeface.DEFAULT_BOLD); fmtB.setTextColor(WHITE); fmtB.background = pillBg(bubbleColor(first.format), 99); fmtB.setPadding(dp(8), dp(2), dp(8), dp(2))
-            val specTv = TextView(this); specTv.text = specsString(first); specTv.textSize = 11f; specTv.setTextColor(WHITE); specTv.setPadding(dp(6), 0, 0, 0)
+            val fmtB = TextView(this); fmtB.text = fmtBubbleText(first); fmtB.textSize = 11f; fmtB.setTypeface(Typeface.DEFAULT_BOLD); fmtB.setTextColor(WHITE); fmtB.background = fmtBubble(); fmtB.setPadding(dp(8), dp(2), dp(8), dp(2))
             val cnt = TextView(this); cnt.text = "${list.size} треков"; cnt.textSize = 11f; cnt.setTextColor(Color.parseColor("#9A93A8")); cnt.setPadding(dp(6), 0, 0, 0)
-            l4.addView(fmtB); if (specTv.text.isNotEmpty()) l4.addView(specTv); l4.addView(cnt)
+            l4.addView(fmtB); l4.addView(cnt)
             col.addView(l1); col.addView(l2); col.addView(l3); col.addView(l4)
             rowL.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, 0, dp(8)); rowL.layoutParams = lp
@@ -985,8 +978,7 @@ class MainActivity : Activity() {
         PlayerState.coverPath = t?.coverPath
         pTitle.text = if (PlayerState.error != null) "⚠ " + PlayerState.error else PlayerState.title.ifEmpty { "Ничего не играет" }
         pArtist.text = PlayerState.artist; pAlbum.text = t?.album ?: ""
-        val fmtLabel = t?.format ?: ""; pFormat.text = fmtLabel; pFormat.background = pillBg(bubbleColor(fmtLabel), 99)
-        val specs = t?.let { specsString(it) } ?: ""; pSpecs.text = specs; pSpecs.visibility = if (specs.isEmpty()) View.GONE else View.VISIBLE
+        val fbt = fmtBubbleText(t); pFormat.text = fbt; pFormat.background = fmtBubble(); pFormat.visibility = if (fbt.isEmpty()) View.GONE else View.VISIBLE
         tagsRow.removeAllViews()
         val tags = t?.tags ?: emptyList()
         for (g in tags) {
@@ -1008,8 +1000,7 @@ class MainActivity : Activity() {
         val playing = PlayerState.playing; val t = curTrack()
         nbTitle.text = when { PlayerState.error != null -> "⚠ " + PlayerState.error; PlayerState.uri == null -> "Ничего не играет"; else -> PlayerState.title }
         nbArtist.text = PlayerState.artist
-        val fmtLabel = t?.format ?: ""; nbFormat.text = fmtLabel; nbFormat.background = pillBg(bubbleColor(fmtLabel), 99)
-        val nspecs = t?.let { specsString(it) } ?: ""; nbSpecs.text = nspecs; nbSpecs.visibility = if (nspecs.isEmpty()) View.GONE else View.VISIBLE
+        val fbt = fmtBubbleText(t); nbFormat.text = fbt; nbFormat.background = fmtBubble(); nbFormat.visibility = if (fbt.isEmpty()) View.GONE else View.VISIBLE
         nbPlay.icon = if (playing) "pause" else "play"
         if (playing) nbBar.visibility = View.VISIBLE
         playI.icon = if (playing) "pause" else "play"
