@@ -503,7 +503,7 @@ class MainActivity : Activity() {
         sortBtn = IconView(this); sortBtn.icon = "queue"; sortBtn.setColor(WHITE); sortBtn.background = pressCircle(); sortBtn.setOnClickListener { openSortForCurrent() }; sortBtn.visibility = View.GONE
         topRow.addView(sortBtn, LinearLayout.LayoutParams(dp(30), dp(30)))
         val refreshBtn = RefreshIconView(this); refreshBtn.color = WHITE; refreshBtn.background = pressCircle()
-        refreshBtn.setOnClickListener { hclickRefresh() }
+        refreshBtn.setOnClickListener { Toast.makeText(this, "Обновляю медиатеку…", Toast.LENGTH_SHORT).show(); startScan() }
         topRow.addView(refreshBtn, LinearLayout.LayoutParams(dp(34), dp(34)))
         val settingsBtn = IconView(this); settingsBtn.icon = "sliders"; settingsBtn.setColor(WHITE); settingsBtn.rotation = 90f
         settingsBtn.background = pressCircle()
@@ -663,10 +663,6 @@ class MainActivity : Activity() {
         if (tracks.isNotEmpty()) rebuildContent()
         if (trees.isEmpty()) { status.visibility = View.VISIBLE; status.text = "Первый запуск: выбери папку с музыкой"; pickFolder() } else startScan()
     }
-    private fun hclickRefresh() {
-        Toast.makeText(this, "Обновляю медиатеку…", Toast.LENGTH_SHORT).show()
-        startScan()
-    }
     private fun openSortForCurrent() {
         val section = when (currentTab) {
             "tracks", "recent" -> currentTab
@@ -759,26 +755,18 @@ class MainActivity : Activity() {
                 val ind = TextView(this); ind.text = "▶"; ind.textSize = 11f; ind.setTextColor(ACCENT)
                 row.addView(ind, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
-            row.setOnClickListener {
-                PlayerService.cmd(this, "play", ArrayList(items), pos)
-                holder[0]?.dismiss()
-            }
+            row.setOnClickListener { PlayerService.cmd(this, "play", ArrayList(items), pos); holder[0]?.dismiss() }
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, 0, dp(4)); row.layoutParams = lp
             list.addView(row)
         }
         scroll.addView(list, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         box.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        val dialog = AlertDialog.Builder(this)
-            .setView(box)
-            .setNegativeButton("Закрыть", null)
-            .create()
+        val dialog = AlertDialog.Builder(this).setView(box).setNegativeButton("Закрыть", null).create()
         holder[0] = dialog
         dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.parseColor("#16121C")); cornerRadius = dp(16).toFloat() })
         dialog.window?.setLayout(resources.displayMetrics.widthPixels - dp(32), WindowManager.LayoutParams.WRAP_CONTENT)
         dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.let { b ->
-            b.isAllCaps = false; b.setTextColor(WHITE)
-        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.let { b -> b.isAllCaps = false; b.setTextColor(WHITE) }
     }
     private fun renderFolders() {
         foldersBox.removeAllViews()
@@ -996,4 +984,160 @@ class MainActivity : Activity() {
         val passport = TextView(this); passport.text = "Всего: ${tracks.size} треков · $durStr · папок: ${trees.size} · тегов: $tagCount"; passport.textSize = 12f; passport.setTextColor(Color.parseColor("#8D81A3")); passport.setPadding(dp(4), dp(6), dp(4), 0); passport.tag = "header"; rowsBox.addView(passport)
     }
     private fun subTracks(pred: (Track) -> Boolean): List<Track> = tracks.filter(pred).sortedBy { it.title }
-    private fun addTrack
+    private fun addTrackRow(t: Track) {
+        val rowL = LinearLayout(this); rowL.orientation = LinearLayout.HORIZONTAL; rowL.gravity = Gravity.CENTER_VERTICAL; rowL.setPadding(dp(8), dp(8), dp(4), dp(8))
+        rowL.background = rowBg(t.uri == PlayerState.uri); rowL.tag = "track:" + t.uri
+        val iv = ImageView(this); iv.scaleType = ImageView.ScaleType.CENTER_CROP; iv.setBackgroundColor(Color.parseColor("#2A2A3A")); roundCorners(iv, 10); bindThumb(iv, t.coverPath)
+        rowL.addView(iv, LinearLayout.LayoutParams(dp(72), dp(72)))
+        val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL; col.setPadding(dp(10), 0, dp(6), 0)
+        val l1 = TextView(this); l1.text = highlight(t.title); l1.textSize = 15f; l1.setTextColor(WHITE); l1.setSingleLine(true); l1.ellipsize = TextUtils.TruncateAt.END
+        val l2 = TextView(this); l2.text = highlight(t.artist); l2.textSize = 13f; l2.setTextColor(Color.parseColor("#BBBBCC")); l2.setSingleLine(true); l2.ellipsize = TextUtils.TruncateAt.END
+        val l3 = TextView(this); l3.text = highlight(t.album + (if (t.year.isNotEmpty()) " · ${t.year}" else "")); l3.textSize = 12f; l3.setTextColor(Color.parseColor("#9A93A8")); l3.setSingleLine(true); l3.ellipsize = TextUtils.TruncateAt.END
+        val l4 = LinearLayout(this); l4.orientation = LinearLayout.HORIZONTAL; l4.gravity = Gravity.CENTER_VERTICAL
+        val fmtB = TextView(this); fmtB.text = fmtBubbleText(t); fmtB.textSize = 11f; fmtB.setTypeface(Typeface.DEFAULT_BOLD); fmtB.setTextColor(WHITE); fmtB.background = fmtBubble(); fmtB.setPadding(dp(8), dp(2), dp(8), dp(2))
+        val tagsTv = TextView(this); tagsTv.text = highlight(t.tags.joinToString(" ") { "#$it" }); tagsTv.textSize = 11f; tagsTv.setTextColor(ACCENT); tagsTv.setSingleLine(true); tagsTv.ellipsize = TextUtils.TruncateAt.END; tagsTv.setPadding(dp(6), 0, 0, 0)
+        l4.addView(fmtB); l4.addView(tagsTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(l1); col.addView(l2); col.addView(l3); col.addView(l4)
+        rowL.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val editBtn = IconView(this); editBtn.icon = "tags"; editBtn.setColor(GRAY); editBtn.background = pressCircle(); editBtn.setOnClickListener { openEditor(t) }
+        rowL.addView(editBtn, LinearLayout.LayoutParams(dp(30), dp(30)))
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, 0, dp(8)); rowL.layoutParams = lp
+        rowL.setOnClickListener { play(t) }; rowL.setOnLongClickListener { showTrackMenu(t, rowL); true }
+        rowsBox.addView(rowL)
+    }
+    private fun addTrackRows(list: List<Track>) { shown = list; if (list.isEmpty()) { emptyMsg("Ничего не найдено."); return }; addPaged(list) }
+    private fun addAlbumRows(groups: Map<String, List<Track>>) {
+        shown = emptyList()
+        if (groups.isEmpty()) { emptyMsg("Ничего не найдено."); return }
+        for ((name, list) in groups) {
+            val first = list.first()
+            val rowL = LinearLayout(this); rowL.orientation = LinearLayout.HORIZONTAL; rowL.gravity = Gravity.CENTER_VERTICAL; rowL.setPadding(dp(8), dp(8), dp(4), dp(8)); rowL.background = null
+            val iv = ImageView(this); iv.scaleType = ImageView.ScaleType.CENTER_CROP; iv.setBackgroundColor(Color.parseColor("#2A2A3A")); roundCorners(iv, 10); bindThumb(iv, first.coverPath)
+            rowL.addView(iv, LinearLayout.LayoutParams(dp(72), dp(72)))
+            val col = LinearLayout(this); col.orientation = LinearLayout.VERTICAL; col.setPadding(dp(10), 0, dp(6), 0)
+            val l1 = TextView(this); l1.text = highlight(name); l1.textSize = 15f; l1.setTextColor(WHITE); l1.setSingleLine(true); l1.ellipsize = TextUtils.TruncateAt.END
+            val artists = list.map { it.artist }.distinct()
+            val l2 = TextView(this); l2.text = highlight(if (artists.size == 1) artists[0] else "Разные исполнители"); l2.textSize = 13f; l2.setTextColor(Color.parseColor("#BBBBCC")); l2.setSingleLine(true); l2.ellipsize = TextUtils.TruncateAt.END
+            val yr = list.map { it.year }.firstOrNull { it.isNotEmpty() } ?: ""
+            val l3 = TextView(this); l3.text = if (yr.isNotEmpty()) yr else "Год не указан"; l3.textSize = 12f; l3.setTextColor(Color.parseColor("#9A93A8"))
+            val l4 = LinearLayout(this); l4.orientation = LinearLayout.HORIZONTAL; l4.gravity = Gravity.CENTER_VERTICAL
+            val fmtB = TextView(this); fmtB.text = fmtBubbleText(first); fmtB.textSize = 11f; fmtB.setTypeface(Typeface.DEFAULT_BOLD); fmtB.setTextColor(WHITE); fmtB.background = fmtBubble(); fmtB.setPadding(dp(8), dp(2), dp(8), dp(2))
+            val cnt = TextView(this); cnt.text = "${list.size} треков"; cnt.textSize = 11f; cnt.setTextColor(Color.parseColor("#9A93A8")); cnt.setPadding(dp(6), 0, 0, 0)
+            l4.addView(fmtB); l4.addView(cnt)
+            col.addView(l1); col.addView(l2); col.addView(l3); col.addView(l4)
+            rowL.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, 0, dp(8)); rowL.layoutParams = lp
+            rowL.setOnClickListener { subType = "album"; subValue = name; searchShown = false; searchQuery = ""; updatingSearch = true; searchInput.setText(""); updatingSearch = false; rebuildContent() }
+            rowsBox.addView(rowL)
+        }
+    }
+    private fun addNameRows(groups: Map<String, List<Track>>, type: String) {
+        shown = emptyList()
+        if (groups.isEmpty()) { emptyMsg("Ничего не найдено."); return }
+        for ((name, list) in groups) {
+            val row = TextView(this); row.text = highlight("$name  (${list.size})"); row.setPadding(dp(12), dp(12), dp(12), dp(12)); row.background = null; row.setTextColor(WHITE)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, 0, dp(8)); row.layoutParams = lp
+            row.tag = "group"
+            row.setOnClickListener { subType = type; subValue = name; searchShown = false; searchQuery = ""; updatingSearch = true; searchInput.setText(""); updatingSearch = false; rebuildContent() }
+            rowsBox.addView(row)
+        }
+    }
+    private fun addTagList() {
+        val base = tracks.filter { t -> selected.all { g -> t.tags.contains(g) } }
+        val counts = mutableMapOf<String, Int>()
+        for (t in base) for (g in t.tags) counts[g] = (counts[g] ?: 0) + 1
+        for (g in selected) if (!counts.containsKey(g)) counts[g] = 0
+        val q = searchQuery.trim(); val visibleTags = counts.keys.filter { q.isEmpty() || it.contains(q, true) }
+        if (visibleTags.isEmpty()) { shown = emptyList(); emptyMsg(if (counts.isEmpty()) "Тегов пока нет. Кнопка бирки на карточке трека откроет редактор." else "Ничего не найдено."); return }
+        val ordered = selected.filter { visibleTags.contains(it) } + visibleTags.sorted().filter { !selected.contains(it) }
+        val flow = FlowLayout(this); flow.centerRows = true; flow.tag = "header"
+        for (tag in ordered) {
+            val chip = TextView(this); chip.text = highlight("#$tag (${counts[tag]})"); chip.setPadding(dp(12), dp(8), dp(12), dp(8))
+            val on = selected.contains(tag); chip.background = pillBg(if (on) ACCENT else BUBBLE_BG, 99); chip.setTextColor(WHITE)
+            val lp = ViewGroup.MarginLayoutParams(ViewGroup.MarginLayoutParams.WRAP_CONTENT, ViewGroup.MarginLayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, dp(6), dp(6)); chip.layoutParams = lp
+            chip.tag = "header"
+            chip.setOnClickListener { if (selected.contains(tag)) selected.remove(tag) else selected.add(tag); rebuildContent() }
+            flow.addView(chip)
+        }
+        rowsBox.addView(flow)
+        shown = base.filter { matches(it) }.shuffled(); pageTotal = shown.size
+        val h = TextView(this)
+        h.text = if (selected.isEmpty()) "Плейлист: все треки (${shown.size}), шафл" else "Пересечение ${selected.joinToString(" ∩ ") { "#$it" }}: ${shown.size}, шафл"
+        h.setTextColor(Color.parseColor("#BBBBCC")); h.setPadding(0, dp(8), 0, dp(8)); h.tag = "header"; rowsBox.addView(h)
+        addPaged(shown)
+        if (shown.isEmpty()) emptyMsg("Пересечение пусто: сними часть тегов.")
+    }
+    private fun emptyMsg(msg: String) { val empty = TextView(this); empty.text = msg; empty.setPadding(0, dp(16), 0, 0); empty.tag = "header"; rowsBox.addView(empty) }
+    private fun highlightCurrent() {
+        val cur = "track:" + PlayerState.uri
+        for (i in 0 until rowsBox.childCount) { val v = rowsBox.getChildAt(i); val tag = v.tag as? String ?: continue; if (tag.startsWith("track:")) v.background = rowBg(tag == cur) }
+    }
+    private fun openEditor(t: Track) {
+        TagEditorDialog.show(this, t, tracks.flatMap { it.tags }.distinct().sorted()) { draft ->
+            TagEditorDialog.write(this, t, draft) { ok, msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                if (ok) {
+                    val df = DocumentFile.fromSingleUri(this, Uri.parse(t.uri))
+                    if (df != null) {
+                        val newTrack = readTrack(df)
+                        tracks = tracks.map { if (it.uri == t.uri) newTrack else it }
+                        saveLibraryCache(); rebuildContent(); lastPlayerUri = null; refreshNow()
+                    }
+                }
+            }
+        }
+    }
+    private fun rebuildPlayerMeta() {
+        val t = curTrack()
+        PlayerState.coverPath = t?.coverPath
+        pTitle.text = if (PlayerState.error != null) "⚠ " + PlayerState.error else PlayerState.title.ifEmpty { "Ничего не играет" }
+        pArtist.text = PlayerState.artist; pAlbum.text = t?.album ?: ""
+        val fbt = fmtBubbleText(t); pFormat.text = fbt; pFormat.background = fmtBubble(); pFormat.visibility = if (fbt.isEmpty()) View.GONE else View.VISIBLE
+        tagsRow.removeAllViews()
+        val tags = t?.tags ?: emptyList()
+        for (g in tags) {
+            val chip = TextView(this); chip.text = "#$g"; chip.setPadding(dp(12), dp(6), dp(12), dp(6)); chip.background = pillBg(BUBBLE_BG, 99); chip.setTextColor(Color.WHITE)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, 0, dp(6), 0); chip.layoutParams = lp
+            chip.setOnClickListener { selected.clear(); selected.add(g); currentTab = "tags"; subType = null; subValue = null; showLibrary(); rebuildContent() }
+            tagsRow.addView(chip)
+        }
+        waveView.setPeaks(null); waveView.setProgress(0f)
+        val uri = PlayerState.uri; val durForWave = t?.durationMs ?: 0L
+        if (uri != null) { Thread { val peaks = WaveformView.getPeaks(this, uri, durForWave); runOnUiThread { if (PlayerState.uri == uri) waveView.setPeaks(peaks) } }.start() }
+        if (uri != null) loadBigCover(uri)
+    }
+    private fun loadBigCover(uri: String) {
+        bigCoverUri = uri; val path = curTrack()?.coverPath
+        Thread { val bm = loadBitmap(path, 720); runOnUiThread { bigCoverBm = bm; if (bigCoverUri == uri && playerScreen.visibility == View.VISIBLE) showCoverBig(bm) } }.start()
+    }
+    private fun refreshNow() {
+        val playing = PlayerState.playing; val t = curTrack()
+        nbTitle.text = when { PlayerState.error != null -> "⚠ " + PlayerState.error; PlayerState.uri == null -> "Ничего не играет"; else -> PlayerState.title }
+        nbArtist.text = PlayerState.artist
+        val fbt = fmtBubbleText(t); nbFormat.text = fbt; nbFormat.background = fmtBubble(); nbFormat.visibility = if (fbt.isEmpty()) View.GONE else View.VISIBLE
+        nbPlay.icon = if (playing) "pause" else "play"
+        if (PlayerState.uri == null) {
+            miniHidden = false; miniAnim?.cancel(); miniLpRestore()
+            nbBar.animate().cancel(); nbBar.translationY = 0f; nbBar.alpha = 1f
+            nbBar.visibility = View.GONE
+        } else if (playing && !miniHidden) nbBar.visibility = View.VISIBLE
+        playI.icon = if (playing) "pause" else "play"
+        shufI.icon = if (PlayerState.shuffleOn) "shuffle" else "shuffleOff"; shufI.setColor(if (PlayerState.shuffleOn) ACCENT else GRAY)
+        repI.icon = if (PlayerState.repeatMode == 2) "repeat1" else "repeat"; repI.setColor(if (PlayerState.repeatMode > 0) ACCENT else GRAY)
+        if (PlayerState.uri == null) { PlayerState.coverPath = null; nbCover.setImageResource(0); nbCover.rotation = 0f; showCoverBig(null); bigCoverUri = null; lastPlayerUri = null }
+        if (PlayerState.uri != lastPlayerUri) { lastPlayerUri = PlayerState.uri; bindThumb(nbCover, t?.coverPath); rebuildPlayerMeta(); if (lyricsScreen.visibility == View.VISIBLE) lyricsScreen.open(t, t?.coverPath) }
+    }
+    override fun onResume() { super.onResume(); PlayerState.listeners.add(listener); handler.post(poll); refreshNow(); highlightCurrent() }
+    override fun onPause() { super.onPause(); PlayerState.listeners.remove(listener); handler.removeCallbacks(poll) }
+    private fun play(t: Track) {
+        if (t.format == "ALAC") { Toast.makeText(this, "ALAC: в Android нет декодера этого формата — воспроизведение невозможно. Теги и обложка доступны.", Toast.LENGTH_LONG).show(); return }
+        val items = ArrayList(shown.map { QItem(it.uri, it.title, it.artist) })
+        PlayerState.coverPath = t.coverPath
+        PlayerService.cmd(this, "play", items, shown.indexOf(t))
+        miniHidden = false; miniLpRestore(); nbBar.translationY = 0f; nbBar.alpha = 1f
+        nbBar.visibility = View.VISIBLE; bigCoverUri = null; bigCoverBm = null
+        bindThumb(nbCover, t.coverPath)
+        if (playerScreen.visibility == View.VISIBLE) { lastPlayerUri = null; refreshNow() }
+        highlightCurrent()
+    }
+}
