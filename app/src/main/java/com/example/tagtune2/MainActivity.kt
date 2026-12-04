@@ -109,6 +109,18 @@ class RefreshIconView(context: android.content.Context) : View(context) {
         p.style = Paint.Style.STROKE
     }
 }
+class DotsIconView(context: android.content.Context) : View(context) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    var color: Int = Color.WHITE
+        set(v) { field = v; p.color = v; invalidate() }
+    override fun onDraw(c: Canvas) {
+        val s = minOf(width, height).toFloat()
+        if (s <= 0f) return
+        val r = s * 0.085f
+        val cx = width / 2f
+        for (k in -1..1) c.drawCircle(cx, height / 2f + k * s * 0.26f, r, p)
+    }
+}
 class TapBarLayout(context: android.content.Context) : LinearLayout(context) {
     var tapListener: ((MotionEvent) -> Unit)? = null
     var flingListener: ((Float, Float) -> Unit)? = null
@@ -236,11 +248,11 @@ class MainActivity : Activity() {
     private val FMT_BUBBLE = Color.argb(128, 160, 160, 160)
     private val CACHE_VER = 5; private val HEAD_BYTES = 1024 * 1024
     private val AUDIO_EXTS = setOf("mp3", "flac", "ogg", "oga", "opus", "m4a")
-    private val SEARCH_PULL_DP = 44; private val DISMISS_FLING_DP = 34; private val PLAYER_FLING_DP = 40
+    private val DISMISS_FLING_DP = 34; private val PLAYER_FLING_DP = 40
     private val TRANS_MS = 280L
     private lateinit var libScreen: LinearLayout; private lateinit var playerScreen: LinearLayout
     private lateinit var settingsScreen: LinearLayout; private lateinit var lyricsScreen: LyricsScreen
-    private lateinit var headTitle: TextView; private lateinit var sortBtn: IconView; private lateinit var status: TextView
+    private lateinit var headTitle: TextView; private lateinit var sortBtn: IconView; private lateinit var dotsBtn: DotsIconView; private lateinit var status: TextView
     private lateinit var contentBox: LinearLayout; private lateinit var rowsBox: LinearLayout
     private lateinit var contentScroll: ScrollView; private lateinit var searchInput: EditText; private lateinit var foldersBox: LinearLayout
     private lateinit var nbBar: TapBarLayout; private lateinit var nbCover: ImageView
@@ -262,7 +274,7 @@ class MainActivity : Activity() {
     private var trees = mutableSetOf<String>()
     private var visibleLimit = 100; private var pageTotal = 0
     private var bigCoverBm: Bitmap? = null; private var bigCoverUri: String? = null; private var lastPlayerUri: String? = null
-    private var scanRunning = false; private var pullDownY = 0f
+    private var scanRunning = false
     private var searchShown = false; private var searchQuery = ""; private var updatingSearch = false
     private var miniHidden = false
     private var miniContentH = 0
@@ -412,6 +424,21 @@ class MainActivity : Activity() {
         val key = "sort_$section"; val current = prefs().getInt(key, 0).coerceIn(0, options.size - 1)
         AlertDialog.Builder(this).setTitle("Сортировка").setSingleChoiceItems(options, current) { d, which -> prefs().edit().putInt(key, which).apply(); d.dismiss(); rebuildContent(false) }.setNegativeButton("Отмена", null).show()
     }
+    private fun openLibMenu(anchor: View) {
+        val pm = PopupMenu(this, anchor)
+        pm.menu.add(0, 1, 0, "Обновить медиатеку")
+        pm.menu.add(0, 2, 1, "Поиск")
+        pm.menu.add(0, 3, 2, "Настройки")
+        pm.setOnMenuItemClickListener { mi ->
+            when (mi.itemId) {
+                1 -> { Toast.makeText(this, "Обновляю медиатеку…", Toast.LENGTH_SHORT).show(); startScan() }
+                2 -> revealSearch()
+                3 -> showSettings()
+            }
+            true
+        }
+        pm.show()
+    }
     private fun openDuplicatesDialog() {
         val groups = tracks.groupBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }.filter { it.value.size > 1 }.values.sortedByDescending { it.size }
         if (groups.isEmpty()) { Toast.makeText(this, "Дубликатов не найдено", Toast.LENGTH_SHORT).show(); return }
@@ -502,13 +529,9 @@ class MainActivity : Activity() {
         topRow.addView(headTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         sortBtn = IconView(this); sortBtn.icon = "queue"; sortBtn.setColor(WHITE); sortBtn.background = pressCircle(); sortBtn.setOnClickListener { openSortForCurrent() }; sortBtn.visibility = View.GONE
         topRow.addView(sortBtn, LinearLayout.LayoutParams(dp(30), dp(30)))
-        val refreshBtn = RefreshIconView(this); refreshBtn.color = WHITE; refreshBtn.background = pressCircle()
-        refreshBtn.setOnClickListener { Toast.makeText(this, "Обновляю медиатеку…", Toast.LENGTH_SHORT).show(); startScan() }
-        topRow.addView(refreshBtn, LinearLayout.LayoutParams(dp(34), dp(34)))
-        val settingsBtn = IconView(this); settingsBtn.icon = "sliders"; settingsBtn.setColor(WHITE); settingsBtn.rotation = 90f
-        settingsBtn.background = pressCircle()
-        settingsBtn.setOnClickListener { showSettings() }
-        val setLp = LinearLayout.LayoutParams(dp(34), dp(34)); setLp.setMargins(dp(6), 0, 0, 0); topRow.addView(settingsBtn, setLp)
+        dotsBtn = DotsIconView(this); dotsBtn.color = WHITE; dotsBtn.background = pressCircle()
+        dotsBtn.setOnClickListener { openLibMenu(dotsBtn) }
+        val dotsLp = LinearLayout.LayoutParams(dp(34), dp(34)); dotsLp.setMargins(dp(6), 0, 0, 0); topRow.addView(dotsBtn, dotsLp)
         libScreen.addView(topRow)
         status = TextView(this); status.textSize = 13f; status.setTextColor(Color.parseColor("#BBBBCC")); status.visibility = View.GONE; libScreen.addView(status)
         searchInput = EditText(this); searchInput.hint = "Поиск по медиатеке…"; searchInput.setSingleLine(true); searchInput.textSize = 14f; searchInput.setTextColor(WHITE); searchInput.setHintTextColor(GRAY)
@@ -522,13 +545,6 @@ class MainActivity : Activity() {
         rowsBox = LinearLayout(this); rowsBox.orientation = LinearLayout.VERTICAL; rowsBox.setPadding(0, dp(12), 0, 0)
         contentScroll = ScrollView(this); contentBox = LinearLayout(this); contentBox.orientation = LinearLayout.VERTICAL; contentScroll.addView(contentBox)
         libScreen.addView(contentScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        contentScroll.setOnTouchListener { _, ev ->
-            when (ev.action) {
-                MotionEvent.ACTION_DOWN -> pullDownY = ev.y
-                MotionEvent.ACTION_MOVE -> if (contentScroll.scrollY == 0 && ev.y - pullDownY > dp(SEARCH_PULL_DP) && !searchShown) revealSearch()
-            }
-            false
-        }
         contentScroll.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
             if (visibleLimit < pageTotal && scrollY + contentScroll.height >= contentBox.height - dp(240)) { visibleLimit += 100; rebuildRows(false) }
             val dy = scrollY - oldScrollY
@@ -905,6 +921,7 @@ class MainActivity : Activity() {
             currentTab == "artists" -> "Исполнители"; currentTab == "genres" -> "Жанры"; else -> "Теги"
         }
         sortBtn.visibility = if (currentTab in listOf("tracks", "albums", "artists", "genres", "recent")) View.VISIBLE else View.GONE
+        dotsBtn.visibility = if (currentTab == "menu" && subType == null) View.VISIBLE else View.GONE
         contentBox.removeAllViews()
         if (searchShown) {
             (searchInput.parent as? ViewGroup)?.removeView(searchInput)
