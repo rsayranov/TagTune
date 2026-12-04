@@ -677,7 +677,11 @@ class MainActivity : Activity() {
         setContentView(root)
         tracks = loadLibraryCache()
         if (tracks.isNotEmpty()) rebuildContent()
-        if (trees.isEmpty()) { status.visibility = View.VISIBLE; status.text = "Первый запуск: выбери папку с музыкой"; pickFolder() } else startScan()
+        if (trees.isEmpty()) {
+            status.visibility = View.VISIBLE
+            status.text = "Первый запуск: выбери папку с музыкой"
+            pickFolder()
+        } else if (tracks.isEmpty()) startScan()
     }
     private fun openSortForCurrent() {
         val section = when (currentTab) {
