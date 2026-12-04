@@ -6,12 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.RenderEffect
-import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -34,6 +33,8 @@ import org.jaudiotagger.tag.images.ArtworkFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.max
+import kotlin.math.min
 
 object TagEditorDialog {
 
@@ -81,14 +82,6 @@ object TagEditorDialog {
         }
     }
 
-    /* размытие всего, что под окном подсказок (Android 12+); ниже — просто плотнее фон */
-    private fun setBehindBlur(ctx: Context, dialog: AlertDialog, on: Boolean) {
-        if (Build.VERSION.SDK_INT < 31) return
-        val eff = if (on) RenderEffect.createBlurEffect(24f, 24f, Shader.TileMode.CLAMP) else null
-        dialog.window?.decorView?.setRenderEffect(eff)
-        (ctx as? Activity)?.window?.decorView?.setRenderEffect(eff)
-    }
-
     fun show(
         ctx: Context,
         track: MainActivity.Track,
@@ -115,6 +108,12 @@ object TagEditorDialog {
         tagsFlow.centerRows = true
         box.addView(tagsFlow)
 
+        val glassBg = GradientDrawable().apply {
+            setColor(Color.argb(235, 22, 18, 28))
+            cornerRadius = dp(ctx, 12).toFloat()
+            setStroke(dp(ctx, 1), Color.argb(70, 255, 255, 255))
+        }
+
         val tagInput = MultiAutoCompleteTextView(ctx)
         tagInput.hint = "#новый_тег"
         tagInput.setSingleLine(true)
@@ -126,11 +125,7 @@ object TagEditorDialog {
         tagInput.dropDownHeight = ViewGroup.LayoutParams.WRAP_CONTENT
         tagInput.dropDownVerticalOffset = dp(ctx, 6)
         tagInput.dropDownHorizontalOffset = 0
-        tagInput.setDropDownBackgroundDrawable(GradientDrawable().apply {
-            setColor(Color.argb(235, 22, 18, 28))
-            cornerRadius = dp(ctx, 12).toFloat()
-            setStroke(dp(ctx, 1), Color.argb(70, 255, 255, 255))
-        })
+        tagInput.setDropDownBackgroundDrawable(glassBg)
         tagInput.setTokenizer(object : MultiAutoCompleteTextView.Tokenizer {
             override fun findTokenStart(text: CharSequence, cursor: Int): Int {
                 var i = cursor
@@ -248,6 +243,43 @@ object TagEditorDialog {
             WindowManager.LayoutParams.WRAP_CONTENT
         )
 
+        /* матовое стекло ТОЛЬКО в границах поля подсказок: снимаем снимок окна,
+           кропаем область под дропдауном, размываем и кладём фоном дропдауна */
+        fun applyBlurBg() {
+            val decor = dialog.window?.decorView ?: return
+            val aw = tagInput.width
+            if (aw <= 0 || decor.width <= 0) return
+            val loc = IntArray(2); tagInput.getLocationOnScreen(loc)
+            val x = loc[0]
+            val y = loc[1] + tagInput.height + dp(ctx, 6)
+            val w = aw
+            val h = dp(ctx, 200)
+            val full = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+            decor.draw(Canvas(full))
+            val cx = x.coerceIn(0, max(0, full.width - 1))
+            val cy = y.coerceIn(0, max(0, full.height - 1))
+            val cw = min(w, full.width - cx)
+            val ch = min(h, full.height - cy)
+            if (cw <= 0 || ch <= 0) { full.recycle(); return }
+            val crop = Bitmap.createBitmap(full, cx, cy, cw, ch)
+            full.recycle()
+            val small = Bitmap.createScaledBitmap(crop, max(1, cw / 10), max(1, ch / 10), true)
+            crop.recycle()
+            val blurred = Bitmap.createScaledBitmap(small, cw, ch, true)
+            small.recycle()
+            tagInput.setDropDownBackgroundDrawable(BitmapDrawable(ctx.resources, blurred))
+        }
+        val blurRunnable = Runnable { if (tagInput.isPopupShowing) applyBlurBg() }
+        tagInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+            override fun afterTextChanged(s: android.text.Editable?) {
+                tagInput.removeCallbacks(blurRunnable)
+                tagInput.postDelayed(blurRunnable, 90)
+            }
+        })
+        tagInput.setOnDismissListener { tagInput.setDropDownBackgroundDrawable(glassBg) }
+
         fun refreshTags() {
             tagsFlow.removeAllViews()
             if (draft.tags.isEmpty()) {
@@ -322,18 +354,8 @@ object TagEditorDialog {
             refreshTags()
         }
 
-        dialog.setOnDismissListener { setBehindBlur(ctx, dialog, false) }
-        tagInput.setOnDismissListener { setBehindBlur(ctx, dialog, false) }
-        tagInput.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
-            override fun afterTextChanged(s: android.text.Editable?) {
-                tagInput.post { if (tagInput.isPopupShowing) setBehindBlur(ctx, dialog, true) }
-            }
-        })
-
+        dialog.setOnDismissListener { tagInput.removeCallbacks(blurRunnable) }
         dialog.show()
-        /* ширина подсказок = ширина поля ввода, после layout */
         tagInput.post { tagInput.dropDownWidth = tagInput.width }
     }
 
