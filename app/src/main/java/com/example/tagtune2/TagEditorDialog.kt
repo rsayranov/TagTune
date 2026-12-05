@@ -4,12 +4,14 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
@@ -40,6 +42,11 @@ object TagEditorDialog {
 
     const val REQ_COVER = 303
 
+    private val ACCENTS = intArrayOf(
+        Color.parseColor("#FF4D6D"), Color.parseColor("#7C4DFF"), Color.parseColor("#3DDC84"),
+        Color.parseColor("#FF9800"), Color.parseColor("#40C4FF"), Color.parseColor("#C2185B")
+    )
+
     data class Draft(
         var title: String, var artist: String, var album: String,
         var year: String, var genre: String, var tags: MutableList<String>,
@@ -48,6 +55,30 @@ object TagEditorDialog {
 
     @Volatile var _pendingCoverView: ImageView? = null
     @Volatile var _pendingDraft: Draft? = null
+
+    private fun accent(ctx: Context): Int =
+        ACCENTS[ctx.getSharedPreferences("tagtune2", Context.MODE_PRIVATE)
+            .getInt("accent_idx", 0).coerceIn(0, ACCENTS.size - 1)]
+
+    /* единый стиль кнопок диалога: фрейм акцентом, при нажатии вся площадь акцентом */
+    private fun frameButtonBg(ctx: Context): StateListDrawable {
+        val a = accent(ctx)
+        val sld = StateListDrawable()
+        sld.addState(
+            intArrayOf(android.R.attr.state_pressed),
+            GradientDrawable().apply { setColor(a); cornerRadius = dp(ctx, 99).toFloat() }
+        )
+        sld.addState(
+            intArrayOf(),
+            GradientDrawable().apply { setColor(Color.TRANSPARENT); setStroke(dp(ctx, 1), a); cornerRadius = dp(ctx, 99).toFloat() }
+        )
+        return sld
+    }
+
+    private fun frameButtonText(ctx: Context): ColorStateList = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf()),
+        intArrayOf(Color.WHITE, accent(ctx))
+    )
 
     private class TagSuggestAdapter(ctx: Context, private val all: List<String>) :
         ArrayAdapter<String>(ctx, 0, ArrayList()) {
@@ -139,8 +170,10 @@ object TagEditorDialog {
             }
             override fun terminateToken(text: CharSequence): CharSequence = "$text "
         })
+        /* поле ввода хештега получает фрейм акцентного цвета */
         tagInput.background = GradientDrawable().apply {
             setColor(Color.parseColor("#1E1E2A"))
+            setStroke(dp(ctx, 1), accent(ctx))
             cornerRadius = dp(ctx, 10).toFloat()
         }
         tagInput.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8))
@@ -243,43 +276,6 @@ object TagEditorDialog {
             WindowManager.LayoutParams.WRAP_CONTENT
         )
 
-        /* матовое стекло ТОЛЬКО в границах поля подсказок: снимаем снимок окна,
-           кропаем область под дропдауном, размываем и кладём фоном дропдауна */
-        fun applyBlurBg() {
-            val decor = dialog.window?.decorView ?: return
-            val aw = tagInput.width
-            if (aw <= 0 || decor.width <= 0) return
-            val loc = IntArray(2); tagInput.getLocationOnScreen(loc)
-            val x = loc[0]
-            val y = loc[1] + tagInput.height + dp(ctx, 6)
-            val w = aw
-            val h = dp(ctx, 200)
-            val full = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-            decor.draw(Canvas(full))
-            val cx = x.coerceIn(0, max(0, full.width - 1))
-            val cy = y.coerceIn(0, max(0, full.height - 1))
-            val cw = min(w, full.width - cx)
-            val ch = min(h, full.height - cy)
-            if (cw <= 0 || ch <= 0) { full.recycle(); return }
-            val crop = Bitmap.createBitmap(full, cx, cy, cw, ch)
-            full.recycle()
-            val small = Bitmap.createScaledBitmap(crop, max(1, cw / 10), max(1, ch / 10), true)
-            crop.recycle()
-            val blurred = Bitmap.createScaledBitmap(small, cw, ch, true)
-            small.recycle()
-            tagInput.setDropDownBackgroundDrawable(BitmapDrawable(ctx.resources, blurred))
-        }
-        val blurRunnable = Runnable { if (tagInput.isPopupShowing) applyBlurBg() }
-        tagInput.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
-            override fun afterTextChanged(s: android.text.Editable?) {
-                tagInput.removeCallbacks(blurRunnable)
-                tagInput.postDelayed(blurRunnable, 90)
-            }
-        })
-        tagInput.setOnDismissListener { tagInput.setDropDownBackgroundDrawable(glassBg) }
-
         fun refreshTags() {
             tagsFlow.removeAllViews()
             if (draft.tags.isEmpty()) {
@@ -313,14 +309,16 @@ object TagEditorDialog {
         dialog.setOnShowListener {
             dialog.findViewById<TextView>(android.R.id.title)?.setTextColor(Color.WHITE)
 
+            /* обе кнопки диалога в едином стиле: капс, фрейм акцентом, при нажатии заливка акцентом */
             val saveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            saveBtn.isAllCaps = false
-            saveBtn.setTextColor(Color.WHITE)
-            saveBtn.background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FF4D6D"))
-                cornerRadius = dp(ctx, 99).toFloat()
+            val cancelBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            for (b in listOf(saveBtn, cancelBtn)) {
+                b.isAllCaps = true
+                b.minWidth = 0; b.minimumWidth = 0
+                b.background = frameButtonBg(ctx)
+                b.setTextColor(frameButtonText(ctx))
+                b.setPadding(dp(ctx, 24), dp(ctx, 10), dp(ctx, 24), dp(ctx, 10))
             }
-            saveBtn.setPadding(dp(ctx, 24), dp(ctx, 10), dp(ctx, 24), dp(ctx, 10))
 
             saveBtn.setOnClickListener {
                 draft.title = fTitle.text.toString().trim().ifEmpty { track.title }
@@ -354,7 +352,7 @@ object TagEditorDialog {
             refreshTags()
         }
 
-        dialog.setOnDismissListener { tagInput.removeCallbacks(blurRunnable) }
+        dialog.setOnDismissListener { tagInput.removeCallbacks(null) }
         dialog.show()
         tagInput.post { tagInput.dropDownWidth = tagInput.width }
     }
